@@ -1,4 +1,4 @@
-"""Read a bounded window of paired Metrica sample CSVs without loading a full match."""
+"""Test-only CSV adapter. The anonymous competition is ineligible for MatchLens demos."""
 
 import csv
 import re

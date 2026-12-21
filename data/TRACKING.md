@@ -46,11 +46,33 @@ Each frame contains `frame_id`, `timestamp_us`, `period` (starting at 1 or
 later), `gap_before` (boolean), `players` (every track keyed by ID) and `ball`.
 Player and ball values are [x, y] or null. Use separate adapters for measured data.
 
-## Optional local Metrica Sports Sample Game 1
+## Bundesliga demo priority
+
+Apply the [Big Five selection rules](../PROJECT_PLAN.md#permanent-competition-scope).
+The first real tracking source is the [DFL/IDSSE dataset, version 1](https://doi.org/10.6084/m9.figshare.28196177.v1).
+Both verified fixtures are Bundesliga matchday 34, 2022/23. The position files
+are planned inputs. Batch 1 cannot load DFL XML yet.
+
+| Priority | Match | DFL match ID | Official files |
+| --- | --- | --- | --- |
+| 1 | 1. FC Köln vs FC Bayern München | DFL-MAT-J03WMX | [Metadata](https://ndownloader.figshare.com/files/51643475) · [Positions](https://ndownloader.figshare.com/files/51643514) |
+| 2 | VfL Bochum 1848 vs Bayer 04 Leverkusen | DFL-MAT-J03WN1 | [Metadata](https://ndownloader.figshare.com/files/51643472) · [Positions](https://ndownloader.figshare.com/files/51643517) |
+
+For this release, verify Bundesliga competition ID `DFL-COM-000001` in match
+metadata and match the position file to the selected match ID. Exclude the
+five 2. Bundesliga fixtures. Keep raw XML under ignored data/raw/tracking/.
+Credit DFL and [Bassek et al. (2025)](https://doi.org/10.1038/s41597-025-04505-y),
+link [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and identify
+changes such as clipping and coordinate conversion when sharing derived work.
+
+## Metrica Sports Sample Game 1 — testing only
+
+The competition is unidentified. Use these files only for adapter and regression
+tests. Exclude them from match analysis, demonstrations and screenshots.
 
 Source and attribution belong to [Metrica Sports](https://github.com/metrica-sports/sample-data).
 Review the provider's [usage guidance](https://github.com/metrica-sports/sample-data#legal-stuff).
-Credit Metrica Sports for public use. No explicit raw redistribution grant
+No explicit raw redistribution grant
 was identified. Keep both files and extracts local under ignored data/raw/.
 The repository demo requires no downloads.
 

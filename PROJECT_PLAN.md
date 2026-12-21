@@ -1,5 +1,22 @@
 # MatchLens V2 engineering plan
 
+## Permanent competition scope
+
+Across all versions, MatchLens covers real league matches from the Premier League
+(England), La Liga (Spain), Bundesliga (Germany), Serie A (Italy) and Ligue 1
+(France). This applies to real-match analysis, tracking, footage, demonstrations,
+screenshots and published examples.
+
+Verify the competition and season from provider metadata before selecting a
+fixture. Club membership alone cannot establish eligibility. Exclude cups,
+continental competitions, lower divisions and unidentified competitions.
+Check usage rights separately. Keep fictional demos visibly labeled synthetic.
+
+Metrica's anonymous sample is reserved for technical tests only. Prioritize
+[verified Bundesliga tracking fixtures](data/TRACKING.md#bundesliga-demo-priority)
+for real-match demos. The V2 CLI remains a general local file reader. Its ability
+to parse a custom file does not establish that the match qualifies.
+
 ## Current scope
 
 The standalone Python engine supports local event analysis, comparable match reports, spatial shot and pass maps, cumulative xG and directed player networks. [Release verification](RELEASE.md) describes how to reproduce the checks. The [roadmap](ROADMAP.md) records the individual batches.

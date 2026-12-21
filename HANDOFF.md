@@ -18,6 +18,15 @@ python match_analysis.py --data-dir examples/demo --match-id 1
 
 The [V2 release checks](RELEASE.md) use five additional local event fixtures.
 
+## Permanent scope and demo priority
+
+Apply the [Big Five selection rules](PROJECT_PLAN.md#permanent-competition-scope)
+to every future batch. Use synthetic data for the initial renderer. Metrica
+is test-only, including local use. For the first real demo, prioritize
+[Bundesliga tracking](data/TRACKING.md#bundesliga-demo-priority) from Köln
+versus Bayern. Verify the DFL metadata and position file belong to the same
+match before rendering. The IDSSE adapter is still pending.
+
 ## Next milestone
 
 After approval, add the optional pygame-ce dependency and a separate

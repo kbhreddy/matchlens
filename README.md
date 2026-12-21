@@ -6,6 +6,8 @@ Python 3.13 · Standalone command-line application and Python library
 
 MatchLens reads local StatsBomb Open Data files, calculates shot and passing metrics, compares fixtures, and generates optional static reports. No server or API key is required.
 
+**Competition scope.** MatchLens covers Premier League, La Liga, Bundesliga, Serie A and Ligue 1 matches. The current real event sample covers the Premier League. Bundesliga tracking is the first priority for real-match replay. See the [selection rules](PROJECT_PLAN.md#permanent-competition-scope) and [tracking plan](data/TRACKING.md#bundesliga-demo-priority).
+
 - [Verify the release](RELEASE.md) or [review the architecture](PROJECT_PLAN.md).
 - Inspect synthetic [match](examples/match-v1.json), [batch](examples/batch-v1.json), [timeline](examples/timeline-v1.json) and [passing](examples/passing-v1.json) outputs without downloading match data.
 - Jump to [single-match export](#export-a-match), [batch comparisons](#compare-local-matches), [shots](#shot-maps-and-cumulative-xg) or [passing](#passing-analysis-and-networks).

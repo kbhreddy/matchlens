@@ -64,6 +64,8 @@ def verify(root, output, plots):
     reports = []
     for key in keys:
         result, events = load_match_with_events(*key, root)
+        check((result.competition_id, result.competition) == (2, "Premier League"),
+              f"unexpected competition for pinned fixture {key.match_id}")
         passing = analyze_passes(result, events)
         verify_events(result, events, passing)
         timeline(result)
