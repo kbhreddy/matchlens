@@ -1,5 +1,16 @@
 # MatchLens V2.5 development handoff
 
+## Batch 2 complete — static pitch renderer
+
+See the [Studio setup](README.md#tactical-studio-preview-v25-development).
+Run `python -m studio` with pygame-ce installed. Use `--frame 200` or
+`--frame 304` to inspect missing observations. The renderer accepts only
+two-team synthetic sequences. L toggles track IDs and Esc exits.
+
+The cached field and markers share a uniform projection in studio/pitch.py.
+Resize the native window and inspect both compact and full layouts. Run the
+Studio checks with `python -m unittest discover -s tests -p test_studio.py`.
+
 ## Batch 1 complete — tracking foundation
 
 The [V2 release](https://github.com/kbhreddy/matchlens/releases/tag/v2.0.0)
@@ -29,10 +40,9 @@ match before rendering. The IDSSE adapter is still pending.
 
 ## Next milestone
 
-After approval, add the optional pygame-ce dependency and a separate
-`python -m studio` entry point for a resizable static pitch. Verify landmarks,
-aspect ratio, missing markers and rendered output. Keep the tracking core
-independent of graphics. No renderer or playback engine is included yet.
-
-Later, drive playback from timestamps and verify deterministic seeking.
+After approval, implement timestamp-based playback and controls. Replace
+the static event wait with a timed loop while playing. Test pause, resume,
+speed changes, deterministic seeking and stepping, period boundaries, gaps
+and end-of-sequence behavior independently of Pygame. Retain the synthetic
+demo until the approved Bundesliga source can be validated and loaded.
 Keep event locations separate from tracks. Defer computer vision to V3.

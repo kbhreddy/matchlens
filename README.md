@@ -12,6 +12,32 @@ MatchLens reads local StatsBomb Open Data files, calculates shot and passing met
 - Inspect synthetic [match](examples/match-v1.json), [batch](examples/batch-v1.json), [timeline](examples/timeline-v1.json) and [passing](examples/passing-v1.json) outputs without downloading match data.
 - Jump to [single-match export](#export-a-match), [batch comparisons](#compare-local-matches), [shots](#shot-maps-and-cumulative-xg) or [passing](#passing-analysis-and-networks).
 
+## Tactical Studio preview (V2.5 development)
+
+From a checkout containing `studio/`, run the following in a Python 3.13
+virtual environment. The published V2.0.0 tag predates this preview.
+
+```sh
+python -m pip install -r requirements-studio.txt
+python -m studio
+```
+
+For a uv-managed environment, use `uv pip install -r requirements-studio.txt`
+instead of the pip command. Install only pygame-ce in this environment because
+standard pygame uses the same import name. The CLI and tracking loaders remain
+independent of either graphics package.
+
+The resizable desktop window shows one static frame of the fictional
+[tracking demo](data/TRACKING.md). Frame 70 opens with the ball clear of the
+player markers. Choose any index from 0 through 374 with `python -m studio --frame 200`.
+Frame 200 has a missing player and frame 304 has a missing ball. The footer
+reports available tracks and ball status. Missing markers are omitted.
+
+Press **L** to toggle track IDs and **Esc** to close. IDs hide automatically
+at small scales. Overlapping markers retain their source positions. Pitch
+markings follow [IFAB Law 1](https://www.theifab.com/laws/latest/the-field-of-play/).
+The 2 m goal depth is illustrative. Playback and Bundesliga loading are pending.
+
 ## Try a match in under a minute
 
 With Python 3.13 installed, run the included fictional fixture. This first command after cloning needs no packages or data downloads.
@@ -55,7 +81,7 @@ py -3.13 -m venv .venv
 python -m unittest discover -s tests -v
 ```
 
-If shell activation is unavailable, use the environment's Python executable directly. Four rendering tests skip until the optional packages are installed.
+If shell activation is unavailable, use the environment's Python executable directly. Optional graphics tests skip when their respective packages are unavailable.
 
 ### 2. Obtain the data
 
