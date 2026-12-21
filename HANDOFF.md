@@ -38,11 +38,36 @@ is test-only, including local use. For the first real demo, prioritize
 versus Bayern. Verify the DFL metadata and position file belong to the same
 match before rendering. The IDSSE adapter is still pending.
 
-## Next milestone
+## Next session — Batch 3 playback and controls
 
-After approval, implement timestamp-based playback and controls. Replace
+Start with a Pygame-independent playback clock and tests, then connect
+play/pause, restart, frame stepping, timeline seeking and speed controls.
+Keep the timestamp and frame ID visible. Replace
 the static event wait with a timed loop while playing. Test pause, resume,
 speed changes, deterministic seeking and stepping, period boundaries, gaps
 and end-of-sequence behavior independently of Pygame. Retain the synthetic
 demo until the approved Bundesliga source can be validated and loaded.
 Keep event locations separate from tracks. Defer computer vision to V3.
+
+## UI direction and Claude Code collaboration
+
+The Batch 2 layout is a working prototype. Use Apple's iOS Liquid Glass
+as inspiration for a simple, easy-to-navigate Studio. Keep the pitch,
+players and ball in focus. Explore a compact floating playback bar,
+rounded translucent panels, clear typography and subtle highlights.
+Keep controls legible over both teams and pitch markings. Try a dark
+theme and gentle transitions during design exploration.
+
+Prioritize contrast and smooth playback over blur. If real-time blur
+slows Pygame or obscures the action, use a more opaque tinted surface.
+Check compact and full-size windows with the synthetic demo in motion.
+
+- **After Batch 3**, Codex should prepare a UI brief for Claude Code
+  with synthetic screenshots, working controls and layout constraints.
+- **Batch 4** will pair Claude Code's design exploration with player
+  selection, information panels and trails. Review and integrate the
+  designs together in `studio/`. Codex retains responsibility for tracking
+  integrity, coordinate accuracy and deterministic playback.
+- **Batch 5** will refine spacing, typography and interaction details.
+  Codex will verify usability, rendering performance and regressions
+  before release.
