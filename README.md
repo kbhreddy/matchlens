@@ -1,56 +1,74 @@
-# MatchLens
+# MatchLens V2
 
-**Understand the chances behind the scoreline.**
+**Explore the chances and passing connections behind a football scoreline.**
 
-MatchLens is a soccer analytics project that will help fans explore match statistics, shot maps, and AI explanations supported by event data. Its central question is: **What do the scoring chances tell us beyond the final score?**
+Python 3.13 · Standalone command-line application and Python library
 
-**Status: early development.** The current version is a command-line match analyzer with unit tests. The dashboard, visualizations, and AI question-answering features are planned, not implemented.
+MatchLens reads local StatsBomb Open Data files, calculates shot and passing metrics, compares fixtures, and generates optional static reports. No server or API key is required.
 
-## What works today
+- [Verify the release](RELEASE.md) or [review the architecture](PROJECT_PLAN.md).
+- Inspect synthetic [match](examples/match-v1.json), [batch](examples/batch-v1.json), [timeline](examples/timeline-v1.json) and [passing](examples/passing-v1.json) outputs without downloading match data.
+- Jump to [single-match export](#export-a-match), [batch comparisons](#compare-local-matches), [shots](#shot-maps-and-cumulative-xg) or [passing](#passing-analysis-and-networks).
 
-- Load one historical Premier League match from local StatsBomb JSON files.
-- Display the teams, date, official score, and event count.
-- Calculate shots, shot-derived goals, and total expected goals (xG) by team.
-- Exclude penalty shootout events while retaining extra-time events.
-- Report missing xG separately from genuine zero values.
-- Flag differences between shot-derived goals and the official score for investigation.
-- Run five unit tests using synthetic events without downloading match data.
+## Try a match in under a minute
 
-The first selected match is Leicester City vs Chelsea, played on 14 December 2015. This project currently uses historical data; it does not provide live or current-season coverage.
+With Python 3.13 installed, run the included fictional fixture. This first command after cloning needs no packages or data downloads.
 
-## Planned experience
+```sh
+git clone --branch v2.0.0 https://github.com/kbhreddy/matchlens.git
+cd matchlens
+python3 match_analysis.py --data-dir examples/demo --match-id 1
+```
 
-A fan selects a match, explores its shot map, and asks questions such as:
+On Windows, use `py -3.13` in place of `python3`. Northbank FC wins 2–1 despite generating 0.91 expected goals to Harbour United’s 1.63. The synthetic example illustrates how shot quality and the final score can differ.
 
-- Which team created higher-quality scoring chances?
-- How does the chance quality compare with the final score?
-- Which players had the best opportunities?
+![Synthetic match with two shot maps and a cumulative xG chart](examples/shot-report.png)
 
-Answers will reference calculated statistics and acknowledge missing evidence. Python will perform the calculations; the AI will explain the results.
+To reproduce this chart and the passing network, activate a virtual environment as described below and run
 
-The first release targets a small collection of Premier League 2015/16 matches, a team filter, a shot map, and a few supported match questions. Player activity heatmaps are optional. Current-season Premier League, Champions League, and La Liga coverage depends on verifying an appropriate data source and its terms.
+```sh
+python -m pip install -r requirements-plots.txt
+python match_analysis.py --data-dir examples/demo --match-id 1 --shot-report reports/shots --pass-report reports/passing
+```
 
 ## Run locally
 
-The project is developed on Windows with Python 3.13.17. The current implementation uses only Python's standard library: no package installation or API key is required.
+### 1. Create a Python 3.13 environment
 
-### 1. Clone and create an environment
+Start in the extracted V2 directory or a checkout containing this README. The core has no third-party dependencies.
 
-In PowerShell:
+On macOS or Linux with Python 3.13 installed
 
-```powershell
-git clone https://github.com/kbhreddy/matchlens.git
-cd matchlens
-py -3.13 -m venv .venv
+```sh
+python3.13 -m venv .venv
+source .venv/bin/activate
+python -m unittest discover -s tests -v
 ```
 
-Repository access requires authorization while the repository is private. If you already have a checkout and `.venv`, skip this step. Commands below use the environment's Python directly, so activation is optional.
+On Windows in PowerShell
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m unittest discover -s tests -v
+```
+
+If shell activation is unavailable, use the environment's Python executable directly. Four rendering tests skip until the optional packages are installed.
 
 ### 2. Obtain the data
 
 Raw match files are intentionally excluded from Git. Review the provider's terms and the pinned sources, checksums, and attribution notes in [data/SOURCE.md](data/SOURCE.md) before downloading.
 
-For a permitted local download, run these commands from the project root in PowerShell:
+For the default fixture on macOS or Linux, use a new data directory and run
+
+```sh
+mkdir -p data/raw/matches/2 data/raw/events
+base=https://raw.githubusercontent.com/hudl/open-data/4b73468fc5b0f1950f9f66fada70ad3a4f9327cb/data
+curl -fL "$base/matches/2/27.json" -o data/raw/matches/2/27.json
+curl -fL "$base/events/3754013.json" -o data/raw/events/3754013.json
+```
+
+On Windows in PowerShell
 
 ```powershell
 New-Item -ItemType Directory -Force -Path data/raw/matches/2, data/raw/events | Out-Null
@@ -68,52 +86,178 @@ Do not commit raw files or credentials. The analyzer reports a missing-file mess
 .\.venv\Scripts\python.exe match_analysis.py
 ```
 
+The default selection is unchanged. On macOS or Linux, run these commands from the project root. Replace the IDs to select another locally available match.
+
+```sh
+python3 match_analysis.py --competition-id 2 --season-id 27 --match-id 3754013
+python3 -m unittest discover -s tests -v
+```
+
+Use `--data-dir PATH` to select a directory containing `matches/<competition_id>/<season_id>.json` and `events/<match_id>.json`. Errors go to standard error with a nonzero exit status.
+
 ### 4. Run the tests
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Tests use hand-made events and do not require the raw files. They cover team totals, ignored non-shot events, shootout exclusion, missing xG, and teams with zero shots.
+The tests use synthetic events and temporary files. They cover the original calculations, identity handling, input errors, CLI output and warnings.
 
-## How it works
+## Python API
 
-```text
-Local match list + event JSON
-              |
-       Load and find match
-              |
-    Select non-shootout shots
-              |
-   Accumulate per-team statistics
-              |
-       Print match summary
+```python
+from loader import load_match
+
+result = load_match(competition_id=2, season_id=27, match_id=3754013)
+for team in (result.home, result.away):
+    print(team.name, team.shots, team.xg, team.missing_xg)
+for shot in result.shots:
+    print(shot.event_id, shot.team_id, shot.xg)
+for warning in result.warnings:
+    print(warning)
 ```
 
-`summarize_shots()` separates calculations from display logic so the same function can later support the dashboard and AI feature.
+- `loader.py` reads local files. Pass a custom root with `data_dir=...`. Catch `models.MatchDataError` for file, selection or data errors. Only the CLI exits.
+- `analysis.analyze_match(match, events)` accepts one decoded StatsBomb match dictionary and its ordered event list. Supply the matching events because the individual events do not establish the match ID.
+- `models.py` defines frozen MatchResult, TeamResult and Shot records. Team IDs control aggregation. Shot records retain source order, event ID, period, outcome, xG and optional player ID, minute and location. Missing xG stays None. Always check missing_xg before comparing totals.
+- `match_analysis.py` handles command arguments, rounding and printing. The original name-based `summarize_shots(events, team_names)` remains available for V1 callers.
 
-```text
-match_analysis.py             Loader, calculations, and CLI output
-tests/test_match_analysis.py  Unit tests using synthetic events
-data/SOURCE.md               Source revision, download instructions, and terms notes
-data/raw/                    Local data; excluded from Git
-PROJECT_PLAN.md              Scope, milestones, and release criteria
+## Export a match
+
+Run from the project root with a new output filename. The CLI still prints the usual report.
+
+```sh
+python3 match_analysis.py --export-json match-3754013.json
 ```
+
+Use `--source-revision REVISION` only when you have verified the inputs. This optional label is caller-supplied and defaults to JSON null. The writer requires an existing parent directory and refuses to replace files. Keep real exports local and review [data provenance](data/SOURCE.md) before sharing.
+
+```python
+import json
+from pathlib import Path
+from export import build_export, validate_export, write_export
+from loader import load_match
+
+result = load_match(2, 27, 3754013)
+document = build_export(result)
+path = Path("analysis.json")
+write_export(result, path)
+validate_export(json.loads(path.read_text(encoding="utf-8")))
+```
+
+### Single-match contract 1.0.0
+
+See the [synthetic example](examples/match-v1.json) and [JSON Schema](schemas/match-1.0.0.schema.json). All keys are required, including nullable ones. Consumers should select the exact schema_version before reading. Breaking changes require a new major version. The current validator rejects unknown versions and extra fields.
+
+- `match` identifies the competition, season and match. Total events include the excluded shootout count.
+- `home` and `away` preserve official goals separately from shot goals. Known xG coverage is shots minus missing_xg. When all attempts lack xG, the sum is zero with missing_xg equal to shots.
+- `shots` retains source order and excludes period 5. Coordinates use the provider's 120 by 80 grid. Null means unavailable. A measured zero remains numeric. Only the CLI rounds totals.
+- `warnings` lists incomplete coverage in home/away order, then any score discrepancy. Use numeric fields for decisions.
+- The schema covers document structure. The standard-library validator also checks event uniqueness, team membership, counts, xG sums (relative tolerance 1e-12), and warning consistency. Invalid documents and write failures raise `ExportError`. Internal consistency cannot prove the supplied source revision or detect every omitted event.
+
+## Compare local matches
+
+A single `--match-id` keeps the single-match report and JSON format. Repeat the flag for several games in one season. Use `--fixture` for fully qualified IDs across competitions or seasons. Each fixture supplies its own competition and season. The last two examples use the synthetic test IDs and require corresponding local files.
+
+```sh
+python3 match_analysis.py --batch --export-json season.json
+python3 match_analysis.py --team-id 22
+python3 match_analysis.py --competition-id 7 --season-id 8 --match-id 99 --match-id 100
+python3 match_analysis.py --fixture 7:8:99 --fixture 7:8:100 --team-id 1
+```
+
+Without explicit fixtures, optional batch discovery (`--batch` or `--team-id`) covers only fixtures in the selected season with local event files. A complete run does not establish full-season coverage. To detect missing downloads, request their IDs explicitly. The single pinned sample yields one match. Use a separate data directory for each provider snapshot.
+
+```python
+from batch import MatchKey, analyze_batch
+from export import build_batch_export, validate_batch_export
+
+result = analyze_batch([MatchKey(2, 27, 3754013)], team_id=22)
+print(result.status, result.totals, result.failures)
+document = build_batch_export(result)
+validate_batch_export(document)
+```
+
+Each competition/season/match key is counted once in sorted order. A team filter retains full matching fixtures and limits the totals to that team. Teams are grouped by competition, season and team ID across home and away appearances. The first selected name is the display label. Totals include zero-shot appearances and sum known xG without intermediate rounding. Check missing_xg and failures before comparing teams.
+
+The [batch schema](schemas/batch-1.0.0.schema.json) has its own batch_schema_version. Each matches entry is a complete single-match document. The validator reconciles totals, filters, unique keys and status. Failures include the fixture key and reason. Only successful matches contribute to totals. A supplied source revision applies to every selected match.
+
+| Status | CLI exit | Meaning |
+| --- | --- | --- |
+| complete | 0 | All selected fixtures succeeded |
+| partial | 3 | Valid reports retained alongside failed inputs |
+| failed | 1 | Every attempted fixture failed |
+| empty | 1 | No fixtures matched |
+
+Batch JSON is written for all four statuses when requested. Discovery errors and output errors exit 1. Invalid CLI syntax exits 2. Use a new filename for each run.
+
+## Shot maps and cumulative xG
+
+In an active Python 3.13 virtual environment, install the optional plotting libraries and choose a new output directory. The example uses the default fixture. For a different local match, supply the usual competition, season and single match IDs.
+
+```sh
+python -m pip install -r requirements-plots.txt
+python match_analysis.py --shot-report reports/3754013
+python -m unittest discover -s tests -v
+```
+
+- **shot-report.png** compares official scores, shots, shots on target and available xG. Both teams attack upward. If any shot starts inside the shooting team's own half, both maps expand to the full pitch. Unlocated shots still count in the totals. A label flags attempts within one provider grid unit of one another.
+- **shots.csv** lists event ID, provider index (input position when absent), team, player, period, time, outcome, target classification, source xG, running team xG and source coordinates. Empty fields mean unavailable. CSV values include provider text. Open untrusted inputs as plain text.
+- **timeline.json** uses timeline_schema_version 1.0.0. It contains per-team coverage, match IDs, warnings and shot rows. The original match and batch export schemas are unchanged.
+
+Shots sort by period, minute, second and event index. A missing second sorts at the start of its minute. If any minute is missing, the entire timeline uses period and event order. The chart extends periods for observed stoppage-time attempts. It does not estimate the actual final whistle. The cumulative step increases only for known xG. Hollow symbols flag missing xG. Marker area increases with xG within each shape. Goal stars have a larger minimum size. A zero xG total with missing attempts means no measured xG was added.
+
+The optional report is single-match only. You can combine it with --export-json. For table-only workflows, use the standard library API with an existing empty directory.
+
+```python
+from pathlib import Path
+from loader import load_match
+from shots import timeline, write_tables
+
+data = timeline(load_match(2, 27, 3754013))
+folder = Path("reports/tables")
+folder.mkdir(parents=True)
+write_tables(data, folder)
+```
+
+## Passing analysis and networks
+
+Run these single-match examples from the project root. Use the same selection flags as the shot report. The first command needs only Python. The second uses the optional plotting environment described above.
+
+```sh
+python match_analysis.py --pass-json passes.json
+python match_analysis.py --pass-report reports/3754013-passing
+```
+
+The report directory contains passing.png and passing.json. Both options require new destinations. The usual match summary and existing JSON formats are unchanged.
+
+```python
+from loader import load_match_with_events
+from passing import analyze_passes
+
+match, events = load_match_with_events(2, 27, 3754013)
+report = analyze_passes(match, events)
+for team in report["teams"]:
+    print(team["name"], team["denominator"], team["accuracy"])
+    print(team["edges"][:3])
+```
+
+### Reading passing version 1.0.0
+
+- The passes array preserves source order and event IDs. All Pass events in periods 1–4 count, including restarts. A missing outcome key inside a valid pass object means completion under the [StatsBomb Open Data specification, page 28](https://raw.githubusercontent.com/statsbomb/open-data/master/doc/StatsBomb%20Open%20Data%20Specification%20v1.1.pdf#page=28). Incomplete, Out, Pass Offside and Injury Clearance count as unsuccessful. Explicit null, Unknown and unfamiliar outcomes have completed set to null.
+- Team and player accuracy is completed divided by known outcomes, stored as a fraction or null for zero known outcomes. Attempts include unknowns. Player summaries count passes sent. Unattributed attempts stay in team totals. A player who only receives confirmed passes can have zero attempts.
+- A network edge counts confirmed passes from sender to recipient within a team, requiring two distinct valid IDs. Intended recipients on failed passes create no links. Sum of edge weights equals network_passes. Trace a connection through passes using team_id, player_id, recipient_id and completed.
+- Pitch lines connect recorded start and end points. They do not reconstruct ball trajectories. Missing or out-of-grid coordinates count as unmapped and affect only the map. Network links do not require coordinates.
+- Each matrix shows the eight most involved players by combined linked passes sent and received, breaking ties by ID. Read from row to column. Labels use shortened provider names. Colors scale per team. The heading counts all linked passes, including players outside the displayed subset. JSON includes the full directed network. Match-wide links do not establish a formation or continuous player positions.
 
 ## Metric definitions and limitations
 
 - **xG:** the source model's estimated scoring probability for a shot. Team xG is the sum of available per-shot values, displayed to two decimal places. Missing values are reported separately.
 - **Interpretation:** total xG is not a win probability or proof that a team deserved to win. Multiple shots in a rebound sequence also require context when interpreting the sum.
 - **Official score vs shot goals:** own goals and data inconsistencies can create differences; a mismatch needs investigation.
-- **Shots on target:** not implemented yet. The calculation will follow the provider's documented outcomes.
-- **Validation:** the current calculation expects the source's event structure and known team names. Broader input validation remains future work.
+- **Shots on target:** following the [StatsBomb glossary](https://stats-portal.statsbomb.com/glossary), Goal, Saved and Saved To Post count. Blocked, Off T, Post, Wayward and Saved Off Target do not. Unknown outcomes are unclassified and reported separately. Shootouts remain excluded.
+- **Validation:** the engine rejects duplicate shot IDs, unknown shooting teams, invalid periods and xG outside [0, 1]. It checks fields used by the analysis, not the full provider schema.
 - **Heatmaps:** a future event-location heatmap would show recorded actions, not continuous player movement.
-
-## AI Integration and Evaluation
-
-AI assists development, but changes are reviewed and verified with executed code and tests. The planned in-app AI feature will be evaluated on fixed cases for factual correctness, unsupported claims, missing-data handling, response time, and API cost. No AI evaluation results are claimed yet.
-
-Before integration, the project must resolve the source-data terms for sending derived facts to a third-party API. Deployment and public live API access also require data-use review and spending controls. No API integration or deployed demo exists yet.
 
 ## Data attribution
 
@@ -123,9 +267,4 @@ The data has its own [user agreement](https://github.com/hudl/open-data/blob/mas
 
 ## Next milestones
 
-1. Define and test shots on target.
-2. Build the first shot map and interactive dashboard.
-3. Add evidence-based match questions and evaluate AI answers.
-4. Gather user feedback, document measured results, and prepare a demo.
-
-See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the complete plan.
+See [ROADMAP.md](ROADMAP.md) for the V2 sequence. See [release verification](RELEASE.md) for the tested scope and remaining publication decisions.

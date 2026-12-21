@@ -1,0 +1,85 @@
+{
+  "batch_schema_version": "1.0.0",
+  "status": "complete",
+  "team_id": null,
+  "matches": [
+    {
+      "schema_version": "1.0.0",
+      "source": {
+        "provider": "StatsBomb",
+        "revision": null
+      },
+      "match": {
+        "competition_id": 7,
+        "competition": "Cup",
+        "season_id": 8,
+        "season": "2020",
+        "match_id": 99,
+        "date": "2020-01-02",
+        "total_events": 2,
+        "shootout_events": 0
+      },
+      "home": {
+        "team_id": 1,
+        "name": "Home",
+        "official_goals": 1,
+        "shots": 1,
+        "goals": 1,
+        "xg": 0.321,
+        "missing_xg": 0
+      },
+      "away": {
+        "team_id": 2,
+        "name": "Away",
+        "official_goals": 0,
+        "shots": 0,
+        "goals": 0,
+        "xg": 0.0,
+        "missing_xg": 0
+      },
+      "shots": [
+        {
+          "event_id": "a",
+          "team_id": 1,
+          "period": 1,
+          "outcome": "Goal",
+          "xg": 0.321,
+          "player_id": 22,
+          "minute": 12,
+          "location": [
+            100,
+            40
+          ]
+        }
+      ],
+      "warnings": []
+    }
+  ],
+  "totals": [
+    {
+      "competition_id": 7,
+      "season_id": 8,
+      "team_id": 1,
+      "name": "Home",
+      "matches": 1,
+      "official_goals": 1,
+      "shots": 1,
+      "goals": 1,
+      "xg": 0.321,
+      "missing_xg": 0
+    },
+    {
+      "competition_id": 7,
+      "season_id": 8,
+      "team_id": 2,
+      "name": "Away",
+      "matches": 1,
+      "official_goals": 0,
+      "shots": 0,
+      "goals": 0,
+      "xg": 0.0,
+      "missing_xg": 0
+    }
+  ],
+  "failures": []
+}

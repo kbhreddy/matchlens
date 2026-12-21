@@ -1,0 +1,85 @@
+{
+  "passing_schema_version": "1.0.0",
+  "competition_id": 7,
+  "season_id": 8,
+  "match_id": 99,
+  "teams": [
+    {
+      "team_id": 1,
+      "name": "Home",
+      "attempts": 1,
+      "completed": 1,
+      "incomplete": 0,
+      "unknown": 0,
+      "denominator": 1,
+      "accuracy": 1.0,
+      "unmapped": 0,
+      "unattributed": 0,
+      "network_passes": 1,
+      "players": [
+        {
+          "player_id": 10,
+          "name": "Sam",
+          "attempts": 1,
+          "completed": 1,
+          "incomplete": 0,
+          "unknown": 0,
+          "denominator": 1,
+          "accuracy": 1.0
+        },
+        {
+          "player_id": 11,
+          "name": "Sam",
+          "attempts": 0,
+          "completed": 0,
+          "incomplete": 0,
+          "unknown": 0,
+          "denominator": 0,
+          "accuracy": null
+        }
+      ],
+      "edges": [
+        {
+          "sender": 10,
+          "recipient": 11,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "team_id": 2,
+      "name": "Away",
+      "attempts": 0,
+      "completed": 0,
+      "incomplete": 0,
+      "unknown": 0,
+      "denominator": 0,
+      "accuracy": null,
+      "unmapped": 0,
+      "unattributed": 0,
+      "network_passes": 0,
+      "players": [],
+      "edges": []
+    }
+  ],
+  "passes": [
+    {
+      "event_id": "p",
+      "team_id": 1,
+      "period": 1,
+      "minute": 3,
+      "player_id": 10,
+      "recipient_id": 11,
+      "outcome": null,
+      "completed": true,
+      "start": [
+        10,
+        20
+      ],
+      "end": [
+        40,
+        30
+      ]
+    }
+  ]
+}

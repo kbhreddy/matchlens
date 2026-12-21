@@ -1,0 +1,24 @@
+[
+  {
+    "match_id": 1,
+    "competition": {
+      "competition_id": 2,
+      "competition_name": "Synthetic demo"
+    },
+    "season": {
+      "season_id": 27,
+      "season_name": "2026"
+    },
+    "match_date": "2026-01-01",
+    "home_team": {
+      "home_team_id": 1,
+      "home_team_name": "Northbank FC"
+    },
+    "away_team": {
+      "away_team_id": 2,
+      "away_team_name": "Harbour United"
+    },
+    "home_score": 2,
+    "away_score": 1
+  }
+]

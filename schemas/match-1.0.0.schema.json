@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MatchLens single-match export 1.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "source", "match", "home", "away", "shots", "warnings"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "revision"],
+      "properties": {
+        "provider": {"const": "StatsBomb"},
+        "revision": {"type": ["string", "null"], "pattern": "\\S"}
+      }
+    },
+    "match": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["competition_id", "competition", "season_id", "season", "match_id", "date", "total_events", "shootout_events"],
+      "properties": {
+        "competition_id": {"$ref": "#/$defs/count"},
+        "competition": {"$ref": "#/$defs/text"},
+        "season_id": {"$ref": "#/$defs/count"},
+        "season": {"$ref": "#/$defs/text"},
+        "match_id": {"$ref": "#/$defs/count"},
+        "date": {"type": "string", "format": "date"},
+        "total_events": {"$ref": "#/$defs/count"},
+        "shootout_events": {"$ref": "#/$defs/count"}
+      }
+    },
+    "home": {"$ref": "#/$defs/team"},
+    "away": {"$ref": "#/$defs/team"},
+    "shots": {"type": "array", "items": {"$ref": "#/$defs/shot"}},
+    "warnings": {"type": "array", "items": {"$ref": "#/$defs/text"}}
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "text": {"type": "string", "pattern": "\\S"},
+    "team": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["team_id", "name", "official_goals", "shots", "goals", "xg", "missing_xg"],
+      "properties": {
+        "team_id": {"$ref": "#/$defs/count"},
+        "name": {"$ref": "#/$defs/text"},
+        "official_goals": {"$ref": "#/$defs/count"},
+        "shots": {"$ref": "#/$defs/count"},
+        "goals": {"$ref": "#/$defs/count"},
+        "xg": {"type": "number", "minimum": 0},
+        "missing_xg": {"$ref": "#/$defs/count"}
+      }
+    },
+    "shot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_id", "team_id", "period", "outcome", "xg", "player_id", "minute", "location"],
+      "properties": {
+        "event_id": {"$ref": "#/$defs/text"},
+        "team_id": {"$ref": "#/$defs/count"},
+        "period": {"type": "integer", "minimum": 1, "maximum": 4},
+        "outcome": {"$ref": "#/$defs/text"},
+        "xg": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "player_id": {"type": ["integer", "null"], "minimum": 0},
+        "minute": {"type": ["integer", "null"], "minimum": 0},
+        "location": {
+          "type": ["array", "null"],
+          "minItems": 2, "maxItems": 2,
+          "prefixItems": [
+            {"type": "number", "minimum": 0, "maximum": 120},
+            {"type": "number", "minimum": 0, "maximum": 80}
+          ]
+        }
+      }
+    }
+  }
+}

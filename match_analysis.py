@@ -1,95 +1,123 @@
-"""MatchLens milestone 1: load one StatsBomb match and print basic shot statistics.
+"""MatchLens CLI. Defaults to Leicester City vs Chelsea, 2015-12-14."""
 
-Data: StatsBomb Open Data (see data/SOURCE.md). Raw files live in data/raw/,
-which is git-ignored because the licence does not allow redistributing them.
-"""
-
-import json
+import argparse
 import sys
 from pathlib import Path
 
-DATA_DIR = Path(__file__).resolve().parent / "data" / "raw"
+# Preserve the original import surface for V1 callers.
+from analysis import SHOOTOUT_PERIOD, summarize_shots
+from batch import MatchKey, analyze_batch, local_keys
+from export import ExportError, write_batch_export, write_export
+from loader import DATA_DIR, find_match, load_json, load_match, load_match_with_events
+from models import MatchDataError, MatchResult
 
-COMPETITION_ID = 2   # Premier League
-SEASON_ID = 27       # 2015/2016
-MATCH_ID = 3754013   # Leicester City vs Chelsea, 2015-12-14
-
-SHOOTOUT_PERIOD = 5  # StatsBomb period 5 = penalty shootout
-
-
-def load_json(path):
-    """Read a JSON file and return the Python object inside it."""
-    if not path.exists():
-        sys.exit(f"Missing data file: {path}\nDownload it first (see data/SOURCE.md).")
-    with open(path, encoding="utf-8") as file:
-        return json.load(file)
+COMPETITION_ID = 2
+SEASON_ID = 27
+MATCH_ID = 3754013
 
 
-def find_match(matches, match_id):
-    """Return the match dictionary with the given ID, or stop with an error."""
-    for match in matches:
-        if match["match_id"] == match_id:
-            return match
-    sys.exit(f"Match {match_id} not found in the match list.")
-
-
-def summarize_shots(events, team_names):
-    """Count shots, shot goals and xG per team, skipping shootout events."""
-    stats = {}
-    for name in team_names:
-        stats[name] = {"shots": 0, "goals": 0, "xg": 0.0, "missing_xg": 0}
-
-    for event in events:
-        if event["period"] == SHOOTOUT_PERIOD:
-            continue
-        if event["type"]["name"] != "Shot":
-            continue
-
-        team = stats[event["team"]["name"]]
-        team["shots"] += 1
-        if event["shot"]["outcome"]["name"] == "Goal":
-            team["goals"] += 1
-
-        xg = event["shot"].get("statsbomb_xg")
-        if xg is None:
-            team["missing_xg"] += 1
-        else:
-            team["xg"] += xg
-
-    return stats
-
-
-def main():
-    matches = load_json(DATA_DIR / "matches" / str(COMPETITION_ID) / f"{SEASON_ID}.json")
-    events = load_json(DATA_DIR / "events" / f"{MATCH_ID}.json")
-
-    match = find_match(matches, MATCH_ID)
-    home = match["home_team"]["home_team_name"]
-    away = match["away_team"]["away_team_name"]
-
+def print_report(result: MatchResult):
+    home, away = result.home, result.away
     print("MatchLens: match analysis")
-    print(f"{match['competition']['competition_name']} {match['season']['season_name']}, {match['match_date']}")
-    print(f"Final score: {home} {match['home_score']}-{match['away_score']} {away}")
-    print(f"Total events: {len(events)}")
-
-    shootout_events = sum(1 for e in events if e["period"] == SHOOTOUT_PERIOD)
-    print(f"Shootout events excluded: {shootout_events}")
+    print(f"{result.competition} {result.season}, {result.date}")
+    print(f"Final score: {home.name} {home.official_goals}-{away.official_goals} {away.name}")
+    print(f"Total events: {result.total_events}")
+    print(f"Shootout events excluded: {result.shootout_events}")
     print()
+    for team in (home, away):
+        print(f"{team.name}: {team.shots} shots, {team.goals} shot goals, xG {team.xg:.2f}")
+        if team.coverage_warning:
+            print(f"  Warning: {team.coverage_warning}")
+    if result.score_warning:
+        print("\n" + result.score_warning)
 
-    stats = summarize_shots(events, [home, away])
-    for team_name, team in stats.items():
-        print(f"{team_name}: {team['shots']} shots, {team['goals']} shot goals, xG {team['xg']:.2f}")
-        if team["missing_xg"]:
-            print(f"  Warning: {team['missing_xg']} shots have no xG; xG total covers the rest only.")
 
-    shot_goals = (stats[home]["goals"], stats[away]["goals"])
-    if shot_goals != (match["home_score"], match["away_score"]):
-        print(
-            f"\nNote: shot goals ({shot_goals[0]}-{shot_goals[1]}) differ from the official "
-            f"final score ({match['home_score']}-{match['away_score']}). "
-            "The cause is not yet determined; check the event records."
-        )
+def _match_key(value):
+    try:
+        competition, season, match = map(int, value.split(":"))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("Expected COMPETITION:SEASON:MATCH") from exc
+    return MatchKey(competition, season, match)
+
+
+def _run_batch(args):
+    keys = args.fixture
+    if args.match_id:
+        keys = [MatchKey(args.competition_id, args.season_id, mid) for mid in args.match_id]
+    if not keys:
+        keys = local_keys(args.competition_id, args.season_id, args.data_dir)
+    result = analyze_batch(keys, args.data_dir, team_id=args.team_id)
+    if args.export_json is not None:
+        write_batch_export(result, args.export_json, source_revision=args.source_revision)
+    print(f"Batch {result.status}: {len(result.matches)} matches, {len(result.failures)} failures")
+    for failure in result.failures:
+        print(f"{failure.key}: {failure.reason}", file=sys.stderr)
+    for match in result.matches:
+        print(f"\nFixture {match.competition_id}:{match.season_id}:{match.match_id}")
+        print_report(match)
+    if result.totals:
+        print("\nTeam totals by competition and season")
+    for team in result.totals:
+        print(f"{team.competition_id}:{team.season_id} {team.name} (ID {team.team_id}): "
+              f"{team.matches} matches, {team.official_goals} official goals, "
+              f"{team.shots} shots, {team.goals} shot goals, "
+              f"xG {team.xg:.2f} ({team.missing_xg} missing)")
+    return {"complete": 0, "partial": 3, "empty": 1, "failed": 1}[result.status]
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--competition-id", type=int, default=COMPETITION_ID)
+    parser.add_argument("--season-id", type=int, default=SEASON_ID)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--match-id", type=int, action="append",
+                           help="Repeat to analyze multiple matches in the selected season")
+    selection.add_argument("--fixture", type=_match_key, action="append", metavar="C:S:M",
+                           help="Repeat competition:season:match IDs across seasons")
+    parser.add_argument("--team-id", type=int, help="Filter batch or discover local team matches")
+    parser.add_argument("--batch", action="store_true", help="Use batch output even for one match")
+    parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
+    parser.add_argument("--export-json", type=Path, metavar="FILE",
+                        help="Save validated JSON to a new file")
+    parser.add_argument("--source-revision", help="Verified source revision for the export")
+    parser.add_argument("--shot-report", type=Path, metavar="NEW_DIRECTORY",
+                        help="Write a single-match PNG, shot CSV and JSON timeline")
+    parser.add_argument("--pass-report", type=Path, metavar="NEW_DIRECTORY",
+                        help="Write pass maps, networks and detailed JSON for one match")
+    parser.add_argument("--pass-json", type=Path, metavar="FILE",
+                        help="Write passing data without requiring plotting packages")
+    args = parser.parse_args(argv)
+    if args.source_revision is not None and args.export_json is None:
+        parser.error("--source-revision requires --export-json")
+    try:
+        if args.batch or args.fixture or args.team_id is not None or len(args.match_id or []) > 1:
+            if args.pass_report or args.pass_json:
+                parser.error("Passing analysis requires a single match without batch flags")
+            if args.shot_report:
+                parser.error("--shot-report requires a single match. Use --match-id without batch flags")
+            return _run_batch(args)
+        match_id = args.match_id[0] if args.match_id else MATCH_ID
+        result, events = load_match_with_events(args.competition_id, args.season_id, match_id, args.data_dir)
+        if args.pass_report or args.pass_json:
+            from passing import analyze_passes, write_pass_json
+            passes = analyze_passes(result, events)
+        if args.export_json is not None:
+            write_export(result, args.export_json, source_revision=args.source_revision)
+        if args.shot_report:
+            from plots import write_report
+            write_report(result, args.shot_report)
+        if args.pass_report or args.pass_json:
+            if args.pass_json:
+                write_pass_json(passes, args.pass_json)
+            if args.pass_report:
+                from pass_plots import write_pass_report
+                write_pass_report(result, passes, args.pass_report)
+    except (MatchDataError, ExportError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print_report(result)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

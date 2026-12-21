@@ -12,3 +12,10 @@ __pycache__/
 
 # Raw StatsBomb data: licence forbids redistribution, keep local only
 data/raw/
+
+# Locally generated match reports
+reports/
+
+# Local distribution archives and root-level CLI exports
+dist/
+/*.json

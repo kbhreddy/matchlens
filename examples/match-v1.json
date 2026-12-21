@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0.0",
+  "source": {
+    "provider": "StatsBomb",
+    "revision": null
+  },
+  "match": {
+    "competition_id": 7,
+    "competition": "Cup",
+    "season_id": 8,
+    "season": "2020",
+    "match_id": 99,
+    "date": "2020-01-02",
+    "total_events": 4,
+    "shootout_events": 1
+  },
+  "home": {
+    "team_id": 1,
+    "name": "Atlético",
+    "official_goals": 1,
+    "shots": 2,
+    "goals": 1,
+    "xg": 0.123456789,
+    "missing_xg": 1
+  },
+  "away": {
+    "team_id": 2,
+    "name": "Away",
+    "official_goals": 0,
+    "shots": 1,
+    "goals": 0,
+    "xg": 0.0,
+    "missing_xg": 0
+  },
+  "shots": [
+    {
+      "event_id": "a",
+      "team_id": 1,
+      "period": 1,
+      "outcome": "Goal",
+      "xg": 0.123456789,
+      "player_id": 22,
+      "minute": 12,
+      "location": [
+        100,
+        40
+      ]
+    },
+    {
+      "event_id": "b",
+      "team_id": 1,
+      "period": 1,
+      "outcome": "Saved",
+      "xg": null,
+      "player_id": 22,
+      "minute": 12,
+      "location": [
+        100,
+        40
+      ]
+    },
+    {
+      "event_id": "c",
+      "team_id": 2,
+      "period": 1,
+      "outcome": "Off T",
+      "xg": 0,
+      "player_id": 22,
+      "minute": 12,
+      "location": [
+        100,
+        40
+      ]
+    }
+  ],
+  "warnings": [
+    "Atlético: 1 shots have no xG; xG total covers the rest only."
+  ]
+}

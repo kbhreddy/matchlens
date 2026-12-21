@@ -1,0 +1,54 @@
+{
+  "timeline_schema_version": "1.0.0",
+  "competition_id": 7,
+  "season_id": 8,
+  "match_id": 99,
+  "axis": "minute",
+  "teams": [
+    {
+      "team_id": 1,
+      "name": "Home",
+      "official_goals": 1,
+      "shots": 1,
+      "goals": 1,
+      "xg": 0.321,
+      "missing_xg": 0,
+      "on_target": 1,
+      "unknown_outcomes": 0,
+      "missing_locations": 0
+    },
+    {
+      "team_id": 2,
+      "name": "Away",
+      "official_goals": 0,
+      "shots": 0,
+      "goals": 0,
+      "xg": 0.0,
+      "missing_xg": 0,
+      "on_target": 0,
+      "unknown_outcomes": 0,
+      "missing_locations": 0
+    }
+  ],
+  "shots": [
+    {
+      "event_id": "a",
+      "team_id": 1,
+      "period": 1,
+      "outcome": "Goal",
+      "xg": 0.321,
+      "player_id": 22,
+      "minute": 12,
+      "location": [
+        100,
+        40
+      ],
+      "event_index": 1,
+      "second": null,
+      "player_name": null,
+      "on_target": true,
+      "cumulative_xg": 0.321
+    }
+  ],
+  "warnings": []
+}

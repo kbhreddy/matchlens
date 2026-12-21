@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MatchLens batch 1.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["batch_schema_version", "status", "team_id", "matches", "totals", "failures"],
+  "properties": {
+    "batch_schema_version": {"const": "1.0.0"},
+    "status": {"enum": ["complete", "partial", "failed", "empty"]},
+    "team_id": {"type": ["integer", "null"], "minimum": 0},
+    "matches": {"type": "array", "items": {"$ref": "match-1.0.0.schema.json"}},
+    "totals": {"type": "array", "items": {"$ref": "#/$defs/total"}},
+    "failures": {"type": "array", "items": {"$ref": "#/$defs/failure"}}
+  },
+  "$defs": {
+    "id": {"type": "integer", "minimum": 0},
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["competition_id", "season_id", "match_id", "reason"],
+      "properties": {
+        "competition_id": {"$ref": "#/$defs/id"},
+        "season_id": {"$ref": "#/$defs/id"},
+        "match_id": {"$ref": "#/$defs/id"},
+        "reason": {"type": "string", "pattern": "\\S"}
+      }
+    },
+    "total": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["competition_id", "season_id", "team_id", "name", "matches", "official_goals", "shots", "goals", "xg", "missing_xg"],
+      "properties": {
+        "competition_id": {"$ref": "#/$defs/id"},
+        "season_id": {"$ref": "#/$defs/id"},
+        "team_id": {"$ref": "#/$defs/id"},
+        "name": {"type": "string", "pattern": "\\S"},
+        "matches": {"type": "integer", "minimum": 1},
+        "official_goals": {"$ref": "#/$defs/id"},
+        "shots": {"$ref": "#/$defs/id"},
+        "goals": {"$ref": "#/$defs/id"},
+        "xg": {"type": "number", "minimum": 0},
+        "missing_xg": {"$ref": "#/$defs/id"}
+      }
+    }
+  }
+}
