@@ -1,16 +1,29 @@
 # MatchLens V2.5 development handoff
 
-Start from the [V2.0.0 release](https://github.com/kbhreddy/matchlens/releases/tag/v2.0.0). The engine consumes local event files. The next experiment is an independent desktop replay prototype using Pygame. Tracking and video are outside V2.
+## Batch 1 complete — tracking foundation
 
-Review the [architecture](PROJECT_PLAN.md), [roadmap](ROADMAP.md) and [release checks](RELEASE.md). Run the synthetic tests and demo before modifying the engine.
+The [V2 release](https://github.com/kbhreddy/matchlens/releases/tag/v2.0.0)
+remains the event analytics baseline. Its CLI, exports and optional reports
+are unchanged. The separate tracking package now loads immutable sequences
+from synthetic JSON and paired Metrica CSVs without third-party dependencies.
+
+See [tracking conventions and checks](data/TRACKING.md) for the data contract,
+source attribution, optional local files and clip examples.
 
 ```sh
+python -c "from tracking import load_synthetic; s = load_synthetic('examples/tracking/demo.json'); print(s.source, len(s.frames))"
 python -m unittest discover -s tests
 python match_analysis.py --data-dir examples/demo --match-id 1
 ```
 
-## First design decision
+The [V2 release checks](RELEASE.md) use five additional local event fixtures.
 
-Design a small tracking sequence with timestamps, coordinate units, orientation, stable track IDs, team IDs, ball observations and explicit gaps. Agree on a permitted sample and synthetic tests before adding Pygame. The first demonstration should render a short sequence, pause, seek and step without changing the underlying data. Test that seeking to the same frame gives the same positions.
+## Next milestone
 
-Keep tracking records distinct from event records. V2 provides isolated event locations, not continuous trajectories. Keep football calculations in the Python core. Defer computer vision to V3.
+After approval, add the optional pygame-ce dependency and a separate
+`python -m studio` entry point for a resizable static pitch. Verify landmarks,
+aspect ratio, missing markers and rendered output. Keep the tracking core
+independent of graphics. No renderer or playback engine is included yet.
+
+Later, drive playback from timestamps and verify deterministic seeking.
+Keep event locations separate from tracks. Defer computer vision to V3.
