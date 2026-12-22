@@ -1,7 +1,9 @@
-"""Window management and static view controls."""
+"""Window management and timestamp-driven playback."""
 
 import pygame as pg
 
+from tracking.playback import Playback
+from .controls import Controls, Layout
 from .renderer import Renderer, font
 
 
@@ -14,26 +16,27 @@ def run(sequence, index):
         screen = pg.display.set_mode((min(1200, int(width * .9)), min(860, int(height * .85))),
                                      pg.RESIZABLE)
         renderer = Renderer(sequence)
-        labels = True
+        playback = Playback(sequence, index)
+        controls = Controls(playback)
         dirty = True
         while True:
-            if dirty:
-                renderer.draw(screen, sequence.frames[index], labels)
+            moving = playback.playing
+            playback.update()
+            if dirty or moving:
+                renderer.draw(screen, playback.frame, controls.labels, playback)
                 pg.display.flip()
                 dirty = False
-            event = pg.event.wait()
+            event = pg.event.wait(16) if playback.playing else pg.event.wait()
             for action in [event, *pg.event.get()]:
                 if action.type in (pg.QUIT, pg.WINDOWCLOSE):
                     return
                 if action.type in (pg.WINDOWEXPOSED, pg.WINDOWSIZECHANGED,
                                    pg.WINDOWRESIZED, pg.WINDOWRESTORED):
                     dirty = True
-                if action.type == pg.KEYDOWN:
-                    if action.key == pg.K_ESCAPE:
-                        return
-                    if action.key == pg.K_l:
-                        labels = not labels
-                        dirty = True
+                if action.type == pg.KEYDOWN and action.key == pg.K_ESCAPE:
+                    return
+                if controls.handle(action, Layout(screen.get_size())):
+                    dirty = True
     finally:
         font.cache_clear()
         pg.quit()

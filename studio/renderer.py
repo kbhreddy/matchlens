@@ -1,11 +1,12 @@
-"""Static frame rendering. All screen-space decisions stay in the studio."""
+"""Tracking frame rendering. All screen-space decisions stay in the studio."""
 
 from functools import lru_cache
-from math import cos, pi, sin
+from math import cos, dist, pi, sin
 
 import pygame as pg
 
 from tracking.models import TrackingFrame, TrackingSequence
+from .controls import Layout
 from .pitch import GOAL_DEPTH, GOAL_WIDTH, PENALTY_SPOT, RADIUS, Projection, markings
 
 INK, PAPER, MUTED = "#142c39", "#f7f8f4", "#526876"
@@ -73,15 +74,18 @@ class Renderer:
         self.sequence = sequence
         self.background = None
 
-    def draw(self, screen: pg.Surface, frame: TrackingFrame, labels=True):
+    def draw(self, screen: pg.Surface, frame: TrackingFrame, labels=True, playback=None):
         w, h = screen.get_size()
         screen.fill(PAPER)
-        compact = w < 840 or h < 620
-        if w < 480 or h < 350:
+        layout = Layout((w, h))
+        compact = layout.compact
+        if layout.hidden:
             text(screen, "Enlarge the window to view the pitch", (w // 2, h // 2),
                  14, anchor="center")
             return
         header, legend, footer = (42, 38, 42) if compact else (60, 54, 60)
+        if playback is not None:
+            footer = layout.height
         top = header + legend
         bounds = pg.Rect(0, top, w, h - top - footer)
         pitch = self.sequence.pitch
@@ -92,19 +96,38 @@ class Renderer:
         radius = max(4, min(18, round(view.scale * 1.35)))
         screen.set_clip(bounds)
         colors = dict(zip(self.sequence.teams, TEAMS))
-        visible = [p for p in frame.players if p.position is not None]
+        gap = playback is not None and playback.in_gap
+        visible = [] if gap else [p for p in frame.players if p.position is not None]
+        ball = None if gap else frame.ball.position
+        ball_point = view.project(ball) if ball is not None else None
         for player in visible:
             point = view.project(player.position)
             if bounds.inflate(2 * radius, 2 * radius).collidepoint(point):
                 label = player.track_id if labels and radius >= 10 else ""
+                if label and ball_point and dist(point, ball_point) < radius * 1.65:
+                    text(screen, label, (round(point[0]), round(point[1]) - radius - 10),
+                         radius, INK, True, "center")
+                    label = ""
                 marker(screen, point, radius, colors.get(player.team_id, MUTED), label)
-        ball = frame.ball.position
-        if ball is not None and bounds.collidepoint(view.project(ball)):
-            draw_ball(screen, view.project(ball), max(4, round(radius * .55)))
+        if ball_point and bounds.collidepoint(ball_point):
+            draw_ball(screen, ball_point, max(4, round(radius * .55)))
         screen.set_clip(None)
-        self._chrome(screen, frame, header, legend, footer, compact, len(visible), labels if radius >= 10 else None)
+        self._chrome(screen, header, legend, compact)
+        if playback is not None:
+            transport(screen, layout, playback)
+        y = h - footer // 2 if playback is None else (h - 52 if compact else layout.y)
+        size = 14 if compact else 16
+        minutes, us = divmod(frame.timestamp_us, 60_000_000)
+        stamp = f"P{frame.period}   {minutes:02}:{us / 1e6:06.3f}    Frame {frame.frame_id}"
+        text(screen, "Recording gap" if gap else stamp, (layout.pad, y), size, bold=True)
+        status = f"{len(visible)}/{len(frame.players)} tracks    Ball " + (
+            "missing" if ball is None else "present")
+        missing = len(visible) != len(frame.players) or ball is None
+        text(screen, "Positions unavailable" if gap else status, (w - layout.pad, y),
+             size, TEAMS[1] if missing else MUTED, missing, "midright")
 
-    def _chrome(self, screen, frame, header, legend, footer, compact, count, labels):
+
+    def _chrome(self, screen, header, legend, compact):
         w, h = screen.get_size()
         pad, size = (16, 14) if compact else (30, 17)
         y = header // 2
@@ -125,17 +148,32 @@ class Renderer:
             pitch = self.sequence.pitch
             text(screen, f"{pitch.length:g} × {pitch.width:g} m", (w // 2, y),
                  15, MUTED, anchor="center")
-        y = h - footer // 2
-        minutes, us = divmod(frame.timestamp_us, 60_000_000)
-        text(screen, f"P{frame.period}   {minutes:02}:{us / 1e6:06.3f}    Frame {frame.frame_id}",
-             (pad, y), size, bold=True)
-        missing = count != len(frame.players) or frame.ball.position is None
-        status = f"{count}/{len(frame.players)} tracks    Ball " + (
-            "missing" if frame.ball.position is None else "present")
-        text(screen, status, (w - pad, y), size, TEAMS[1] if missing else MUTED,
-             missing, "midright")
-        if not compact:
-            hint = "L   Hide IDs" if labels else "L   Show IDs"
-            if labels is None:
-                hint = "Enlarge for IDs"
-            text(screen, hint + "       Esc   Close", (w // 2, y), 14, MUTED, anchor="center")
+
+
+def transport(screen, layout, playback):
+    """Time-proportional rail and transport buttons using the input hitboxes."""
+    rail = layout.rail
+    y = rail.centery
+    fraction = playback.position_us / max(1, playback.duration_us)
+    x = rail.left + round(rail.width * fraction)
+    pg.draw.line(screen, "#cadbd4", (rail.left, y), (rail.right, y), 4)
+    pg.draw.line(screen, TEAMS[0], (rail.left, y), (x, y), 4)
+    pg.draw.aacircle(screen, TEAMS[0], (x, y), 7)
+    pg.draw.aacircle(screen, PAPER, (x, y), 3)
+    for name, rect in layout.buttons.items():
+        x, y = rect.center
+        if name == "play":
+            pg.draw.aacircle(screen, TEAMS[0], (x, y), 19 if layout.compact else 22)
+            if playback.playing:
+                for offset in (-6, 2):
+                    pg.draw.rect(screen, PAPER, (x + offset, y - 8, 4, 16), border_radius=1)
+            else:
+                pg.draw.polygon(screen, PAPER, [(x - 5, y - 9), (x + 9, y), (x - 5, y + 9)])
+        elif name in ("prev", "next"):
+            d = 1 if name == "next" else -1
+            pg.draw.polygon(screen, INK, [(x - d*6, y - 7), (x + d*4, y), (x - d*6, y + 7)])
+            pg.draw.line(screen, INK, (x + d*6, y - 6), (x + d*6, y + 6), 3)
+        else:
+            pg.draw.rect(screen, "#e4ede8", rect.inflate(0, -6), border_radius=16)
+            label = "Restart" if name == "restart" else f"{playback.speed:g}×"
+            text(screen, label, rect.center, 14, INK, True, "center")

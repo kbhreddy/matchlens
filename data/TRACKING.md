@@ -36,6 +36,23 @@ data raises TrackingError. Screen projection belongs to the renderer.
   position. Zero is a valid coordinate. Confidence is optional in [0, 1].
   Ball height, when available, is in metres. Neither loader fills gaps.
 
+## Playback timing
+
+`tracking.playback.Playback` uses an elapsed clip clock in integer microseconds.
+The first sample is at clip time zero, even if its source time is nonzero.
+The playhead advances from a monotonic anchor at the selected speed. Binary
+search selects the latest sample at or before the playhead. The final sample
+ends playback (14.96 s in the demo). Rendering frequency affects how many
+samples are displayed. It does not determine elapsed clip time.
+
+Within each period the timeline preserves source intervals. No positions are
+interpolated. When a frame has `gap_before`, the previous sample remains
+visible for at most one nominal interval. Any remaining gap is blank until
+the new sample. Unflagged irregular intervals hold the previous sample.
+Periods are joined one nominal interval apart without including half-time.
+The display uses the original period and timestamp. Without a nominal rate
+the boundary interval is one microsecond. This convention is only for replay.
+
 ## Synthetic JSON 1.0.0
 
 The compact format is dedicated to fictional fixtures. Required fields are

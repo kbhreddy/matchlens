@@ -27,16 +27,29 @@ instead of the pip command. Install only pygame-ce in this environment because
 standard pygame uses the same import name. The CLI and tracking loaders remain
 independent of either graphics package.
 
-The resizable desktop window shows one static frame of the fictional
-[tracking demo](data/TRACKING.md). Frame 70 opens with the ball clear of the
-player markers. Choose any index from 0 through 374 with `python -m studio --frame 200`.
-Frame 200 has a missing player and frame 304 has a missing ball. The footer
-reports available tracks and ball status. Missing markers are omitted.
+The resizable window opens paused at frame 0 of the fictional
+[tracking demo](data/TRACKING.md). Press **Space** or click **Play** to start.
+To open at a particular sample, run `python -m studio --frame 200` (indices 0–374).
 
-Press **L** to toggle track IDs and **Esc** to close. IDs hide automatically
-at small scales. Overlapping markers retain their source positions. Pitch
-markings follow [IFAB Law 1](https://www.theifab.com/laws/latest/the-field-of-play/).
-The 2 m goal depth is illustrative. Playback and Bundesliga loading are pending.
+![Synthetic replay in MatchLens Tactical Studio](examples/tracking/studio.png)
+
+| Action | Keyboard | Mouse |
+| --- | --- | --- |
+| Play, pause or replay from the end | Space | Centre button |
+| Step one sample and pause | Left / Right | Previous / next buttons |
+| Return to the start, retaining play or pause | R | Restart |
+| Change speed from 0.25× to 2× | − / + | Click the speed to cycle |
+| Seek | | Click or drag the timeline |
+| Toggle track IDs | L | |
+| Exit | Esc | Close window |
+
+Dragging pauses playback until release. A running clip resumes unless you
+seek to the end. The last sample stays visible until you replay or seek.
+The footer reports the source sample time, frame ID and coverage. Frame 200
+has a missing player and frame 304 has a missing ball. Missing markers are
+omitted. IDs hide at small scales. Pitch markings follow
+[IFAB Law 1](https://www.theifab.com/laws/latest/the-field-of-play/).
+The 2 m goal depth is illustrative. Bundesliga loading is pending.
 
 ## Try a match in under a minute
 

@@ -11,7 +11,7 @@ DEMO = Path(__file__).resolve().parents[1] / "examples/tracking/demo.json"
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m studio", description="MatchLens Tactical Studio | Synthetic demo")
-    parser.add_argument("--frame", type=int, default=70, help="static demo frame index (default 70)")
+    parser.add_argument("--frame", type=int, default=0, help="initial paused frame index (default 0)")
     args = parser.parse_args(argv)
     try:
         sequence = load_synthetic(DEMO)

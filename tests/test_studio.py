@@ -102,3 +102,80 @@ class StudioTests(unittest.TestCase):
                 self.assertEqual(flip.call_count, 3)
             finally:
                 pg.font.init()
+
+    def test_keyboard_and_mouse_transport(self):
+        from studio.controls import Controls, Layout
+        from tracking.playback import Playback
+        pg = self.pg
+        p = Playback(self.seq, clock=lambda: 0)
+        controls = Controls(p)
+        layout = Layout((1120, 820))
+
+        def press(key):
+            controls.handle(pg.event.Event(pg.KEYDOWN, key=key), layout)
+
+        def click(name):
+            controls.handle(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1,
+                                           pos=layout.buttons[name].center), layout)
+
+        press(pg.K_SPACE)
+        self.assertTrue(p.playing)
+        click("next")
+        self.assertEqual((p.index, p.playing), (1, False))
+        press(pg.K_LEFT)
+        self.assertEqual(p.index, 0)
+        press(pg.K_RIGHT)
+        click("play")
+        press(pg.K_EQUALS)
+        self.assertEqual((p.speed, p.index, p.playing), (1.5, 1, True))
+        click("speed")
+        self.assertEqual(p.speed, 2)
+        press(pg.K_MINUS)
+        press(pg.K_r)
+        self.assertEqual((p.speed, p.index, p.playing), (1.5, 0, True))
+        click("play")
+        self.assertFalse(p.playing)
+        press(pg.K_l)
+        self.assertFalse(controls.labels)
+
+    def test_timeline_drag_clamp_resume_and_replay(self):
+        from studio.controls import Controls, Layout
+        from tracking.playback import Playback
+        pg = self.pg
+        for size in [(480, 350), (1200, 860)]:
+            layout = Layout(size)
+            p = Playback(self.seq, clock=lambda: 0)
+            controls = Controls(p)
+
+            def drag(kind, x):
+                controls.handle(pg.event.Event(kind, button=1, pos=(x, layout.rail.centery)), layout)
+
+            for running in (False, True):
+                if running:
+                    p.play()
+                drag(pg.MOUSEBUTTONDOWN, layout.rail.centerx)
+                self.assertEqual((p.index, p.playing), (187, False))
+                drag(pg.MOUSEMOTION, -100)
+                self.assertEqual(p.index, 0)
+                drag(pg.MOUSEBUTTONUP, layout.rail.centerx)
+                self.assertEqual((p.index, p.playing), (187, running))
+            drag(pg.MOUSEBUTTONDOWN, layout.rail.left)
+            drag(pg.MOUSEBUTTONUP, size[0] + 30)
+            self.assertEqual((p.index, p.playing), (374, False))
+            p.play()
+            self.assertEqual((p.index, p.playing), (0, True))
+
+    def test_recording_gap_hides_previous_sample(self):
+        from tracking.playback import Playback
+        from studio.renderer import TEAMS
+        first = self.seq.frames[0]
+        second = replace(self.seq.frames[1], timestamp_us=500000, gap_before=True)
+        p = Playback(replace(self.seq, frames=(first, second)))
+        screen = self.pg.Surface((1200, 860))
+        view = Projection.fit(self.seq.pitch, (0, 114, 1200, 638))
+        pt = tuple(map(round, view.project(first.players[0].position)))
+        self.renderer.draw(screen, first, False, p)
+        self.assertEqual(screen.get_at(pt), self.pg.Color(TEAMS[0]))
+        p.seek(250000)
+        self.renderer.draw(screen, first, False, p)
+        self.assertNotEqual(screen.get_at(pt), self.pg.Color(TEAMS[0]))
