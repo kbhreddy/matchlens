@@ -17,13 +17,13 @@ def run(sequence, index):
                                      pg.RESIZABLE)
         renderer = Renderer(sequence)
         playback = Playback(sequence, index)
-        controls = Controls(playback)
+        controls = Controls(playback, sequence.pitch)
         dirty = True
         while True:
             moving = playback.playing
             playback.update()
             if dirty or moving:
-                renderer.draw(screen, playback.frame, controls.labels, playback)
+                renderer.draw(screen, playback.frame, controls.labels, playback, controls)
                 pg.display.flip()
                 dirty = False
             event = pg.event.wait(16) if playback.playing else pg.event.wait()
@@ -33,7 +33,7 @@ def run(sequence, index):
                 if action.type in (pg.WINDOWEXPOSED, pg.WINDOWSIZECHANGED,
                                    pg.WINDOWRESIZED, pg.WINDOWRESTORED):
                     dirty = True
-                if action.type == pg.KEYDOWN and action.key == pg.K_ESCAPE:
+                if action.type == pg.KEYDOWN and action.key == pg.K_ESCAPE and not controls.help_open:
                     return
                 if controls.handle(action, Layout(screen.get_size())):
                     dirty = True

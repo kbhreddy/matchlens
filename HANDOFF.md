@@ -1,5 +1,19 @@
 # MatchLens V2.5 development handoff
 
+## Batch 4 interaction complete · UI design pass next
+
+Start with the [Claude Code design brief](docs/CLAUDE-UI-BRIEF.md).
+The current local feature branch includes playback and player interaction.
+The Liquid Glass design pass and subsequent review are pending.
+
+Run `.venv/bin/python -m studio --frame 180`. Click N05 to inspect its
+track, team and coordinates. Press T for the four-second trail and H for the
+[Playback Controls](README.md#playback-controls). Check H07 at frames
+199–215 and the ball at 304. The trail logic in tracking/trails.py uses
+contiguous time-bounded samples. Selection survives missing positions.
+Layout in studio/controls.py supplies the same projection to hit testing
+and rendering. The guide pauses replay and restores the prior state.
+
 ## Batch 3 complete — animated playback and controls
 
 Run `python -m studio` and press Space. See the [control table](README.md#tactical-studio-preview-v25-development)
@@ -45,39 +59,9 @@ is test-only, including local use. For the first real demo, prioritize
 versus Bayern. Verify the DFL metadata and position file belong to the same
 match before rendering. The IDSSE adapter is still pending.
 
-## Next session — Batch 4 player interaction
+## Next milestone
 
-After approval, add selection, identity and position details, and trails.
-Use the pitch projection for hit testing. Rebuild trails from sequence time
-after a seek. Break trails at period changes, identity changes, gaps and
-missing samples. Keep anonymous tracks distinct from verified players.
-
-## Claude Code UI brief for Batch 4
-
-Review the synthetic replay at [1200 × 860](examples/tracking/studio.png)
-and [540 × 400](examples/tracking/studio-compact.png). Preserve all
-[working controls](README.md#tactical-studio-preview-v25-development).
-Keep the timeline easy to drag, marker centres fixed to the projection,
-the synthetic badge visible and missing coverage readable. Test frame 0
-(ball near a label), 200 (missing player) and 304 (missing ball). Use
-the compact layout below 840 px wide or 620 px high. The minimum working
-size is 480 × 350. Share layout and hitboxes between drawing and input.
-
-The Batch 2 layout is a working prototype. Use Apple's iOS Liquid Glass
-as inspiration for a simple, easy-to-navigate Studio. Keep the pitch,
-players and ball in focus. Explore a compact floating playback bar,
-rounded translucent panels, clear typography and subtle highlights.
-Keep controls legible over both teams and pitch markings. Try a dark
-theme and gentle transitions during design exploration.
-
-Prioritize contrast and smooth playback over blur. If real-time blur
-slows Pygame or obscures the action, use a more opaque tinted surface.
-Check compact and full-size windows with the synthetic demo in motion.
-
-- **Batch 4** will pair Claude Code's design exploration with player
-  selection, information panels and trails. Review and integrate the
-  designs together in `studio/`. Codex retains responsibility for tracking
-  integrity, coordinate accuracy and deterministic playback.
-- **Batch 5** will refine spacing, typography and interaction details.
-  Codex will verify usability, rendering performance and regressions
-  before release.
+Review the visual changes against the [design brief](docs/CLAUDE-UI-BRIEF.md)
+and verify keyboard and mouse interaction at full and compact sizes.
+Batch 5 covers final profiling, regression checks, demo preparation and
+release readiness. Real Bundesliga playback still requires a validated adapter.

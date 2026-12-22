@@ -179,3 +179,57 @@ class StudioTests(unittest.TestCase):
         p.seek(250000)
         self.renderer.draw(screen, first, False, p)
         self.assertNotEqual(screen.get_at(pt), self.pg.Color(TEAMS[0]))
+
+    def test_select_resize_missing_and_clear(self):
+        from studio.controls import Controls, Layout
+        from tracking.playback import Playback
+        pg = self.pg
+        p = Playback(self.seq, 180)
+        c = Controls(p, self.seq.pitch)
+
+        def click(point):
+            return c.handle(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=point), layout)
+
+        for size in [(1200, 860), (480, 350)]:
+            layout = Layout(size)
+            view, _ = layout.projection(self.seq.pitch)
+            player = next(row for row in p.frame.players if row.track_id == "H07")
+            point = tuple(map(round, view.project(player.position)))
+            click(point)
+            self.assertEqual(c.selected, "H07")
+            click(layout.trail_button.center)
+            self.assertFalse(c.trails)
+            c.handle(pg.event.Event(pg.KEYDOWN, key=pg.K_t), layout)
+            self.assertTrue(c.trails)
+            p.seek_frame(200)
+            self.renderer.draw(pg.Surface(size), p.frame, True, p, c)
+            self.assertEqual(c.selected, "H07")
+            click(point)
+            self.assertIsNone(c.selected)
+            p.seek_frame(180)
+            click(point)
+            click(layout.close.center)
+            self.assertIsNone(c.selected)
+
+    def test_guide_is_modal_and_restores_playback(self):
+        from studio.controls import Controls, Layout
+        from tracking.playback import Playback
+        pg = self.pg
+        p = Playback(self.seq, 110, clock=lambda: 0)
+        c = Controls(p, self.seq.pitch)
+        layout = Layout((480, 350))
+        p.play()
+        c.handle(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=layout.help_button.center), layout)
+        self.assertTrue(c.help_open)
+        self.assertFalse(p.playing)
+        self.renderer.draw(pg.Surface((480, 350)), p.frame, True, p, c)
+        c.handle(pg.event.Event(pg.KEYDOWN, key=pg.K_RIGHT), layout)
+        self.assertEqual(p.index, 110)
+        c.handle(pg.event.Event(pg.KEYDOWN, key=pg.K_ESCAPE), layout)
+        self.assertFalse(c.help_open)
+        self.assertTrue(p.playing)
+        p.pause()
+        c.handle(pg.event.Event(pg.KEYDOWN, key=pg.K_h), layout)
+        c.handle(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=layout.done.center), layout)
+        self.assertFalse(p.playing)
+        self.assertFalse(c.help_open)

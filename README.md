@@ -33,6 +33,19 @@ To open at a particular sample, run `python -m studio --frame 200` (indices 0–
 
 ![Synthetic replay in MatchLens Tactical Studio](examples/tracking/studio.png)
 
+Click a player to show the track, team and pitch position in metres.
+The four-second trail ends at the displayed sample. It restarts after missing
+samples, recording gaps, period boundaries or a change of identity or provenance.
+Seeking rebuilds the trail from source samples. The selection remains active
+while a position is missing. No last-known marker is shown.
+
+### Playback Controls
+
+Open the [in-app guide](examples/tracking/playback-controls.png) with **H**,
+**?** or the **Playback Controls** button (**Controls** in compact view).
+Playback pauses while the guide is open. Close with Done, Esc or a click
+outside to restore the prior playback state.
+
 | Action | Keyboard | Mouse |
 | --- | --- | --- |
 | Play, pause or replay from the end | Space | Centre button |
@@ -40,8 +53,11 @@ To open at a particular sample, run `python -m studio --frame 200` (indices 0–
 | Return to the start, retaining play or pause | R | Restart |
 | Change speed from 0.25× to 2× | − / + | Click the speed to cycle |
 | Seek | | Click or drag the timeline |
+| Select / clear a track | | Click a player / empty pitch or × |
+| Toggle movement trail | T | Trail in selection details |
 | Toggle track IDs | L | |
-| Exit | Esc | Close window |
+| Open / close guide | H or ? | Playback Controls / Done |
+| Close guide or exit Studio | Esc | Done or close window |
 
 Dragging pauses playback until release. A running clip resumes unless you
 seek to the end. The last sample stays visible until you replay or seek.
