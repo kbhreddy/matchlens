@@ -45,8 +45,18 @@ search selects the latest sample at or before the playhead. The final sample
 ends playback (14.96 s in the demo). Rendering frequency affects how many
 samples are displayed. It does not determine elapsed clip time.
 
-Within each period the timeline preserves source intervals. No positions are
-interpolated. When a frame has `gap_before`, the previous sample remains
+Within each period the playback engine selects unmodified source samples.
+The Studio alone interpolates synthetic players and the synthetic ball
+while playing. For two positions no more than 40 ms apart, it draws a
+straight line using the elapsed fraction of the interval. The same
+display position is used for hit testing and the tip of the trail.
+This visual transition supplies no evidence about a real trajectory.
+The sample time and card values always refer to the preceding or exact
+source sample. Pausing, stepping or dragging shows exact positions.
+
+Interpolation stops at period boundaries, explicit gaps, missing positions,
+non-synthetic observations, longer intervals and changes to track, player
+or team identity. When a frame has `gap_before`, the previous sample remains
 visible for at most one nominal interval. Any remaining gap is blank until
 the new sample. Unflagged irregular intervals hold the previous sample.
 Periods are joined one nominal interval apart without including half-time.

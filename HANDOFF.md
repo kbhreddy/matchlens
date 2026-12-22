@@ -1,10 +1,23 @@
 # MatchLens V2.5 development handoff
 
-## Batch 4 interaction complete · UI design pass next
+## Batch 4B complete — desktop redesign
 
-Start with the [Claude Code design brief](docs/CLAUDE-UI-BRIEF.md).
-The current local feature branch includes playback and player interaction.
-The Liquid Glass design pass and subsequent review are pending.
+The [design brief](docs/CLAUDE-UI-BRIEF.md) has been implemented and reviewed.
+Run `.venv/bin/python -m studio --frame 180`. Press M for Fan or Tactical,
+H for Playback Controls, and Space to play. Check the [player card](examples/tracking/studio.png),
+[compact layout](examples/tracking/studio-compact.png) and [guide](examples/tracking/playback-controls.png).
+
+The Studio uses pygame-ce's high-DPI window, cached tinted panels and system
+fonts. Layout converts mouse points to device pixels. Tracking records and
+the playback engine remain unchanged. Read the [display interpolation rules](data/TRACKING.md#playback-timing)
+before adapting the renderer to a new source. Only synthetic samples are
+eligible for smoothing. Confirmed real player profiles are still unavailable.
+
+Verified on macOS with native Retina playback and compact resizing. Run
+`.venv/bin/python -m unittest discover -s tests` for regressions. Windows
+and Linux remain unverified.
+
+## Batch 4A — player interaction
 
 Run `.venv/bin/python -m studio --frame 180`. Click N05 to inspect its
 track, team and coordinates. Press T for the four-second trail and H for the
@@ -61,7 +74,6 @@ match before rendering. The IDSSE adapter is still pending.
 
 ## Next milestone
 
-Review the visual changes against the [design brief](docs/CLAUDE-UI-BRIEF.md)
-and verify keyboard and mouse interaction at full and compact sizes.
-Batch 5 covers final profiling, regression checks, demo preparation and
-release readiness. Real Bundesliga playback still requires a validated adapter.
+Batch 5 covers profiling, regression checks, demo preparation and release
+readiness. Resolve the Bundesliga adapter milestone before claiming real
+tracking playback. Use the fictional demo for public examples.

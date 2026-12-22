@@ -33,8 +33,8 @@ To open at a particular sample, run `python -m studio --frame 200` (indices 0–
 
 ![Synthetic replay in MatchLens Tactical Studio](examples/tracking/studio.png)
 
-Click a player to show the track, team and pitch position in metres.
-The four-second trail ends at the displayed sample. It restarts after missing
+In Tactical view, click a player to show the track, team and pitch position in metres.
+The four-second trail follows the displayed marker. It restarts after missing
 samples, recording gaps, period boundaries or a change of identity or provenance.
 Seeking rebuilds the trail from source samples. The selection remains active
 while a position is missing. No last-known marker is shown.
@@ -54,14 +54,34 @@ outside to restore the prior playback state.
 | Change speed from 0.25× to 2× | − / + | Click the speed to cycle |
 | Seek | | Click or drag the timeline |
 | Select / clear a track | | Click a player / empty pitch or × |
-| Toggle movement trail | T | Trail in selection details |
+| Toggle movement trail | T | Trail switch in the player card |
 | Toggle track IDs | L | |
+| Switch fan / tactical view | M | Fan or Tactical in the header |
 | Open / close guide | H or ? | Playback Controls / Done |
 | Close guide or exit Studio | Esc | Done or close window |
 
+**Tactical** opens by default with a guide to the pitch thirds and five lanes.
+Select a player to see the sample coordinates. **Fan** simplifies the timing
+and coverage display and hides marker labels by default. Use L to toggle them
+when there is room. A silhouette and dashes stand in for unavailable player
+details. The team colours come from the fictional clubs in `studio/teams.py`.
+The surround follows each team's side at the start of the period.
+
+During playback the **Interpolation on** badge indicates that the Studio
+smooths synthetic marker motion between adjacent samples. Pause, step or
+scrub to see exact sample positions. The player card always uses source
+coordinates. See [timing and interpolation](data/TRACKING.md#playback-timing).
+
+Amber timeline marks indicate missing players above the bar and missing ball
+samples below it. Hover for timing details. Available markers dim near gaps
+during playback. At a missing sample the marker disappears. A selected
+player's full-size card shows the last and next available times within the
+period. The [compact layout](examples/tracking/studio-compact.png) keeps
+coverage information in the playback dock to leave the pitch clear.
+
 Dragging pauses playback until release. A running clip resumes unless you
 seek to the end. The last sample stays visible until you replay or seek.
-The footer reports the source sample time, frame ID and coverage. Frame 200
+The Tactical dock reports sample time, frame ID and coverage. Frame 200
 has a missing player and frame 304 has a missing ball. Missing markers are
 omitted. IDs hide at small scales. Pitch markings follow
 [IFAB Law 1](https://www.theifab.com/laws/latest/the-field-of-play/).
