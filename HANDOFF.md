@@ -10,6 +10,31 @@ verify launch. Follow the local master prompt for privacy and publication.
 The [footage-to-video goal](ROADMAP.md#footage-to-tactical-video) is planned
 for V3 and V4. V2.5 still uses structured tracking.
 
+## Batch 4F complete locally — tracking integrity audit
+
+Programmatic audit of both halves (all 145,967 Köln–Bayern samples). Raw XML
+and loader output match exactly (690,000 sampled values, no mismatches). No
+missing ball or player samples, no player teleports, no timing gaps.
+
+- **Ball "freezes":** source limitation plus a defect. The DFL ball has a
+  `BallStatus` flag. All 103 dead-ball periods (41 + 62) hold one position for
+  the whole stoppage, then the source jumps to the restart spot (60 of 101
+  jumps exceed 5 m, up to 53 m after a goal). The loader discarded the flag,
+  so holds and jumps looked like bugs. Not fabricated data: positions unchanged.
+- **Ball "disappears":** not reproduced. The ball is up to 2.8 m outside the
+  pitch while out of play, inside the 4 m surround, so it still draws.
+- **Player clusters:** legitimate. 324 of 337 sustained (≥1 s) same-team
+  clusters under 1 m, and all 57 frozen-position runs (≥2 s), lie inside
+  dead-ball periods (huddles, walls, celebrations, set pieces).
+- **Fix:** `BallObservation.alive` carries the source flag (None when absent,
+  error on unknown values). Both modes draw a dead ball as a hollow ring and
+  say "Ball dead (held)" (Tactical) or "Ball out of play" (Fan).
+- **Limits:** the source has no ball positions during stoppages, so restart
+  jumps remain. Event type labels for corners/free kicks were not used to
+  re-time them. Audit scripts were temporary and are not committed.
+- 145 tests pass (3 new). Opened Studio at the first dead ball:
+  `.venv/bin/python -m studio --match koln-bayern --half 1 --start 0 --seconds 30`.
+
 ## Batch 4E complete locally — synchronized Bundesliga events
 
 Open the [event list](README.md#synchronized-bundesliga-events) with the

@@ -33,6 +33,9 @@ class BallObservation:
     status: Status
     height: float | None = None
     confidence: float | None = None
+    # Source ball-in-play flag. False means play is stopped and the source holds
+    # the last position. None when the source does not say.
+    alive: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)

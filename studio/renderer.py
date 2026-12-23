@@ -91,20 +91,28 @@ def gradient(size, top, bottom):
     return pg.transform.smoothscale(strip, size)
 
 
-def draw_ball(surface, point, radius, alpha=255):
-    x, y = map(round, point)
-    if alpha < 255:
-        # Compose on a layer so the panel pattern fades together with the ball.
-        pad = radius * 2
-        layer = pg.Surface((2 * pad + 1, 2 * pad + 1), pg.SRCALPHA)
-        draw_ball(layer, (pad, pad), radius)
-        layer.set_alpha(alpha)
-        surface.blit(layer, (x - pad, y - pad))
+def _ball_shape(surface, x, y, radius, dead):
+    if dead:
+        pg.draw.aacircle(surface, "white", (x, y), radius, max(1, u(2)))
         return
     blit_disc(surface, (x, y), radius, "white", ring=INK, ring_width=max(1, u(1)))
     angles = (i * 2 * pi / 5 for i in range(5))
     pg.draw.polygon(surface, INK, [(round(x + radius * .5 * sin(a)),
                                     round(y - radius * .5 * cos(a))) for a in angles])
+
+
+def draw_ball(surface, point, radius, alpha=255, dead=False):
+    """A dead ball (play stopped, source holds its last position) is drawn as a hollow ring."""
+    x, y = map(round, point)
+    if alpha < 255:
+        # Compose on a layer so the panel pattern fades together with the ball.
+        pad = radius * 2
+        layer = pg.Surface((2 * pad + 1, 2 * pad + 1), pg.SRCALPHA)
+        _ball_shape(layer, pad, pad, radius, dead)
+        layer.set_alpha(alpha)
+        surface.blit(layer, (x - pad, y - pad))
+        return
+    _ball_shape(surface, x, y, radius, dead)
 
 
 def draw_trail(screen, points, color):
@@ -344,7 +352,8 @@ class Renderer:
         if ball_point and bounds.collidepoint(ball_point):
             alpha = round(255 * self.coverage.opacity(BALL, playback)) if playback else 255
             if alpha > 0:
-                draw_ball(screen, ball_point, max(u(4), round(radius * .55)), alpha)
+                draw_ball(screen, ball_point, max(u(4), round(radius * .55)), alpha,
+                          dead=frame.ball.alive is False)
         if hover and hover != selected and not gap and controls.tooltip_visible():
             self._tooltip(screen, layout, view, radius, frame, hover, disp)
         screen.set_clip(None)
@@ -693,7 +702,8 @@ class Renderer:
         elif mode == "tactical":
             right = [(f"{len(visible)}/{total} tracks", small,
                       AMBER if len(visible) != total else SECOND, 0),
-                     ("Ball missing" if ball is None else "Ball present", small,
+                     ("Ball missing" if ball is None else
+                      "Ball dead (held)" if frame.ball.alive is False else "Ball present", small,
                       AMBER if ball is None else SECOND, space)]
         else:
             parts = []
@@ -701,6 +711,8 @@ class Renderer:
                 parts.append((f"{len(visible)} of {total} players tracked", small, AMBER, 0))
             if ball is None:
                 parts.append(("Ball not tracked", small, AMBER, space if parts else 0))
+            if frame.ball.alive is False and ball is not None:
+                parts.append(("Ball out of play", small, SECOND, space if parts else 0))
             right = parts or [(f"All {total} players tracked", small, SECOND, 0)]
         # Time on the left, richest variant that fits beside the coverage.
         if gap:

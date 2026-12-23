@@ -105,7 +105,9 @@ def _clip(data, metadata, half, start, stop):
             status = "unknown" if point is not None else "missing"
             if team == "BALL":
                 require(n not in balls, "Duplicate ball sample")
-                balls[n] = BallObservation(point, status)
+                flag = sample.get("BallStatus")
+                require(flag in (None, "0", "1"), f"Unexpected ball status at {n}")
+                balls[n] = BallObservation(point, status, alive=None if flag is None else flag == "1")
             else:
                 players[n].append(PlayerObservation(pid, teams[team], point, status, pid))
 

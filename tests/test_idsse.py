@@ -54,6 +54,29 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(trail(seq.frames, 1, "0"), ())
         self.assertEqual(len(trail(seq.frames, 1, "1")), 1)
 
+    def test_ball_status_is_preserved_not_guessed(self):
+        data, metadata = fixture()
+        head, ball = data.split(b'TeamId="BALL"')
+        for flag, expected in ((b' BallStatus="0"', False), (b' BallStatus="1"', True), (b'', None)):
+            tagged = head + b'TeamId="BALL"' + ball.replace(b'Y="0"/>', b'Y="0"' + flag + b'/>', 1)
+            seq = idsse._clip(tagged, metadata, 1, 10000, 10002)
+            self.assertIs(seq.frames[0].ball.alive, expected)
+        with self.assertRaises(TrackingError):
+            idsse._clip(head + b'TeamId="BALL"' + ball.replace(b'Y="0"/>', b'Y="0" BallStatus="2"/>', 1),
+                        metadata, 1, 10000, 10002)
+
+    @unittest.skipUnless(all((ROOT / f).is_file() for f in ("match.xml", "positions.xml")),
+                         "Optional J03WMX files unavailable")
+    def test_real_dead_ball_hold_and_restart(self):
+        # First dead ball: held at one point for 283 samples, then the source jumps.
+        seq = load_koln_bayern(ROOT, half=1, start=5, seconds=20)
+        by_id = {f.frame_id: f for f in seq.frames}
+        held = {by_id[n].ball.position for n in range(10132, 10415)}
+        self.assertEqual(len(held), 1)
+        self.assertTrue(all(by_id[n].ball.alive is False for n in range(10132, 10415)))
+        self.assertTrue(by_id[10131].ball.alive and by_id[10415].ball.alive)
+        self.assertGreater(__import__("math").dist(by_id[10414].ball.position, by_id[10415].ball.position), 5)
+
     def test_real_motion_is_held_until_next_sample(self):
         from studio.motion import shown
         data, metadata = fixture()

@@ -77,6 +77,20 @@ class StudioTests(unittest.TestCase):
         self.assertNotEqual(surface.get_at(ball), self.pg.Color(INK))
         self.assertNotEqual(surface.get_at(pt), self.pg.Color(color))
 
+    def test_dead_ball_is_hollow_and_labelled(self):
+        from studio.controls import Layout
+        from studio.renderer import INK
+        surface = self.pg.Surface((1120, 820))
+        view, _ = Layout(surface.get_size()).projection(self.seq.pitch)
+        frame = self.seq.frames[70]
+        centre = tuple(map(round, view.project(frame.ball.position)))
+        self.renderer.draw(surface, frame, labels=False)
+        live = self.pg.image.tobytes(surface, "RGB")
+        self.assertEqual(surface.get_at(centre), self.pg.Color(INK))
+        self.renderer.draw(surface, replace(frame, ball=replace(frame.ball, alive=False)), labels=False)
+        self.assertNotEqual(surface.get_at(centre), self.pg.Color(INK))
+        self.assertNotEqual(live, self.pg.image.tobytes(surface, "RGB"))
+
     def test_resizing_and_label_toggle(self):
         screen = self.pg.Surface((1120, 820))
         frame = self.seq.frames[70]
