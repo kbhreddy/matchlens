@@ -25,10 +25,10 @@ def event(kind, period, us, player=None):
 
 
 class RestartTests(unittest.TestCase):
-    def test_spot_and_taker_come_from_first_live_sample(self):
+    def test_spot_from_first_live_sample(self):
         seq = frames([True, False, False, True, True])
         (r,) = find_restarts(seq)
-        self.assertEqual((r.start, r.index, r.spot, r.taker, r.label), (1, 3, (43.0, 0.2), "t", "Restart"))
+        self.assertEqual((r.start, r.index, r.spot, r.taker, r.label), (1, 3, (43.0, 0.2), None, "Restart"))
         self.assertIs(restart_during([r], 2), r)
         self.assertIsNone(restart_during([r], 3))
 
@@ -38,19 +38,25 @@ class RestartTests(unittest.TestCase):
         split = frames([False]) + tuple(f.__class__(9, 0, 2, f.players, f.ball) for f in frames([True]))
         self.assertEqual(find_restarts(split), [])
 
-    def test_type_only_from_matching_event(self):
+    def test_type_and_taker_only_when_event_player_is_at_the_spot(self):
         seq = frames([False, False, True])
         at = seq[2].timestamp_us
-        for events, label in [((), "Restart"),
-                              ((event("ThrowIn", 1, at + 1_500_000),), "Throw-in"),
-                              ((event("ThrowIn", 2, at),), "Restart"),
-                              ((event("ThrowIn", 1, at + 5_000_000),), "Restart"),
-                              ((event("ThrowIn", 1, at + 5_000_000, "p"),), "Throw-in"),
-                              ((event("Play", 1, at),), "Restart"),
-                              ((event("CornerKick", 1, at + 1_900_000), event("FreeKick", 1, at + 100)),
-                               "Free kick")]:
+        for events, expected in [
+                ((), ("Restart", None)),
+                ((event("ThrowIn", 1, at, "p"),), ("Throw-in", "t")),
+                ((event("ThrowIn", 1, at - 2_000_000, "p"),), ("Throw-in", "t")),
+                ((event("ThrowIn", 1, at - 2_000_001, "p"),), ("Restart", None)),
+                ((event("ThrowIn", 1, at + 8_000_000, "p"),), ("Throw-in", "t")),
+                ((event("ThrowIn", 1, at + 8_000_001, "p"),), ("Restart", None)),
+                ((event("ThrowIn", 2, at, "p"),), ("Restart", None)),
+                ((event("ThrowIn", 1, at),), ("Restart", None)),          # no player
+                ((event("FreeKick", 1, at, "q"),), ("Restart", None)),    # player far from the spot
+                ((event("Play", 1, at, "p"),), ("Restart", None)),
+                ((event("FreeKick", 1, at + 100, "q"), event("ThrowIn", 1, at + 1_000_000, "p")),
+                 ("Throw-in", "t"))]:
             with self.subTest(events=events):
-                self.assertEqual(find_restarts(seq, events)[0].label, label)
+                (r,) = find_restarts(seq, events)
+                self.assertEqual((r.label, r.taker), expected)
 
     @unittest.skipUnless(all((ROOT / f).is_file() for f in ("events.xml", "match.xml", "positions.xml")),
                          "Optional J03WMX event, match and position files unavailable")

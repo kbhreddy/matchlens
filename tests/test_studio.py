@@ -91,6 +91,30 @@ class StudioTests(unittest.TestCase):
         self.assertNotEqual(surface.get_at(centre), self.pg.Color(INK))
         self.assertNotEqual(live, self.pg.image.tobytes(surface, "RGB"))
 
+    def test_dead_ball_status_text_in_both_modes(self):
+        from studio import renderer
+        from studio.controls import Controls
+        from tracking.playback import Playback
+        frame = self.seq.frames[70]
+        dead = replace(frame, ball=replace(frame.ball, alive=False))
+        missing = replace(dead, ball=BallObservation(None, "missing", alive=False))
+
+        def shown_text(f, mode):
+            controls = Controls(Playback(self.seq, 70))
+            controls.set_mode(mode)
+            seen = []
+            with patch.object(renderer, "draw_segments",
+                              side_effect=lambda _s, segs, _p: seen.extend(t for t, *_ in segs)):
+                self.renderer.draw(self.pg.Surface((1120, 820)), f, controls=controls)
+            return seen
+
+        self.assertIn("Ball dead (held)", shown_text(dead, "tactical"))
+        fan = shown_text(dead, "fan")
+        self.assertIn("Ball out of play", fan)
+        self.assertTrue(any(t.startswith("All ") for t in fan))  # coverage line stays
+        self.assertNotIn("Ball out of play", shown_text(missing, "fan"))
+        self.assertNotIn("Ball out of play", shown_text(frame, "fan"))
+
     def test_restart_spot_marked_only_during_stoppage(self):
         from studio.controls import Layout
         from tracking.playback import Playback
@@ -107,8 +131,17 @@ class StudioTests(unittest.TestCase):
         # Same stoppage, but play never resumes inside the clip: no spot to mark.
         flat = replace(seq, frames=tuple(replace(f, ball=replace(f.ball, alive=False)) for f in frames))
         self.renderer.draw(surface, flat.frames[1], labels=False, playback=Playback(flat, 1))
-        self.assertNotEqual(marked, self.pg.image.tobytes(surface, "RGB"))
-        self.assertGreater(dist(spot, view.project(frames[1].ball.position)), 0)
+        unmarked = self.pg.image.tobytes(surface, "RGB")
+        self.assertNotEqual(marked, unmarked)
+        # The difference is at the restart spot, not at the held ball.
+        width = surface.get_width()
+        x, y = map(round, spot)
+        diff = [(i // 3) % width for i in range(0, len(marked), 3) if marked[i:i + 3] != unmarked[i:i + 3]]
+        rows = [(i // 3) // width for i in range(0, len(marked), 3) if marked[i:i + 3] != unmarked[i:i + 3]]
+        self.assertLess(abs(sum(diff) / len(diff) - x), 40)
+        self.assertLess(abs(sum(rows) / len(rows) - y), 40)
+        # Once play resumes the marker is gone.
+        self.assertIsNone(self.renderer.restart_for(seq.frames, 3, None))
 
     def test_raised_ball_casts_shadow_at_ground_point(self):
         from studio.renderer import draw_ball
@@ -119,6 +152,10 @@ class StudioTests(unittest.TestCase):
         draw_ball(raised, (40, 50), 6, height=2.0, scale=8)
         self.assertNotEqual(flat.get_at((40, 50)), raised.get_at((40, 50)))
         self.assertEqual(raised.get_at((40, 50 - round(2.0 * 8 * .6))), flat.get_at((40, 50)))
+        held, held_high = (self.pg.Surface((80, 80)) for _ in range(2))
+        draw_ball(held, (40, 50), 6, dead=True)
+        draw_ball(held_high, (40, 50), 6, dead=True, height=2.0, scale=8)
+        self.assertEqual(self.pg.image.tobytes(held, "RGB"), self.pg.image.tobytes(held_high, "RGB"))
 
     def test_resizing_and_label_toggle(self):
         screen = self.pg.Surface((1120, 820))

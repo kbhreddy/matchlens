@@ -108,7 +108,11 @@ def _clip(data, metadata, half, start, stop):
                 flag = sample.get("BallStatus")
                 require(flag in (None, "0", "1"), f"Unexpected ball status at {n}")
                 z = sample.get("Z")
-                height = float(z) if z and point is not None else None
+                try:
+                    height = float(z) if z and point is not None else None
+                except ValueError:
+                    raise TrackingError(f"Invalid ball height at {n}") from None
+                require(height is None or 0 <= height < 100, f"Invalid ball height at {n}")
                 balls[n] = BallObservation(point, status, height,
                                            alive=None if flag is None else flag == "1")
             else:

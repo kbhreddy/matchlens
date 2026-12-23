@@ -24,15 +24,25 @@ Approved choices: blend real samples, mark restart spots, show height.
   ball lifts off a ground shadow (lift capped at 3 m). Throw-ins show the ball
   at about 2 m in the thrower's hands.
 - **Restarts (`studio/restarts.py`):** during a stoppage, a dashed ring marks
-  the recorded spot from the first live sample, plus the taker (nearest player
-  within 1.5 m). A type appears only with a matching DFL event, within ±2 s,
-  or by the taker up to 8 s later. The source can mark the ball live before the
-  logged throw. Full match: all 52 ThrowIn events matched, plus 10 corners,
-  13 goal kicks, 19 free kicks, 2 kickoffs and 1 penalty. 4 remain "Restart",
-  and 89 of 101 have a taker.
+  the recorded spot from the first live sample. A type and taker shirt appear
+  only when a DFL restart event's player is recorded within 3 m of the spot,
+  from 2 s before to 8 s after the live sample. The source can mark the ball
+  live before the logged throw. Otherwise it reads "Restart". Full match: all
+  52 ThrowIn events, 10 corners, 13 goal kicks, 19 free kicks, 2 kickoffs and
+  1 penalty matched. 4 remain "Restart".
 - **Not done:** no estimated path from the held spot to the restart spot.
   Stoppages split across a clip edge show no marker.
-- 152 tests pass (7 new, 1 rewritten). Check:
+- **Independent review:** Sonnet 5.5 reviewed 2eca590..cb2dc74, and Fable 5.2
+  reviewed 8cd3808 (Sonnet wrote that commit). No critical findings. Fixed:
+  - Restart type and taker now need the event's player at the spot. Before,
+    any nearby event or the nearest player of either team could set them.
+  - The restart cache compares objects, not recycled `id()`.
+  - A dead ball is not lifted.
+  - Z parse errors raise `TrackingError`.
+  - Validation rejects a non-boolean `alive`.
+  - Fan mode keeps "All players tracked" during stoppages.
+  - Status-text, window-boundary and marker-position tests were added.
+- 153 tests pass. Check:
   `.venv/bin/python -m studio --match koln-bayern --half 1 --start 0 --seconds 30 --frame 380`
   (throw-in stoppage), then press Space.
 

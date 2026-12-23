@@ -75,8 +75,11 @@ class TrackingTests(unittest.TestCase):
     def test_observation_status_and_valid_zero(self):
         for status in ("observed", "estimated", "interpolated", "synthetic", "unknown"):
             self.check_frames(replace(self.frame, ball=BallObservation((0, 0), status, 0, 0)))
+        for alive in (None, True, False):
+            self.check_frames(replace(self.frame, ball=BallObservation((0, 0), "unknown", alive=alive)))
         for bad in [BallObservation(None, "observed"), BallObservation((0, 0), "missing"),
-                    BallObservation(None, "missing", 1), BallObservation((0, 0), "invalid")]:
+                    BallObservation(None, "missing", 1), BallObservation((0, 0), "invalid"),
+                    BallObservation((0, 0), "unknown", alive="0"), BallObservation((0, 0), "unknown", alive=1)]:
             with self.assertRaises(TrackingError):
                 self.check_frames(replace(self.frame, ball=bad))
         for change in [dict(position=(1,)), dict(position=(0, None)), dict(confidence=1.1),

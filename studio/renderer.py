@@ -112,7 +112,7 @@ def draw_ball(surface, point, radius, alpha=255, dead=False, height=None, scale=
     ball towards the viewer: up the screen and slightly larger, capped at three metres.
     """
     x, y = map(round, point)
-    if height is not None and height > .3 and scale > 0:
+    if not dead and height is not None and height > .3 and scale > 0:
         lift = min(height, LIFT_CAP_M)
         shadow = pg.Surface((2 * radius + 1, radius + 1), pg.SRCALPHA)
         pg.draw.ellipse(shadow, (0, 0, 0, 70), shadow.get_rect())
@@ -234,10 +234,12 @@ class Renderer:
 
     def restart_for(self, frames, index, events):
         """The restart ending the dead-ball stoppage at index, when it is in the clip."""
-        key = id(frames), id(events)
-        if getattr(self, "_restarts", (None,))[0] != key:
-            self._restarts = key, find_restarts(frames, events)
-        return restart_during(self._restarts[1], index)
+        # Keep the keyed objects alive and compare identity, so a new clip or
+        # event list can never reuse a stale result through a recycled id().
+        cached = getattr(self, "_restarts", None)
+        if cached is None or cached[0] is not frames or cached[1] is not events:
+            self._restarts = frames, events, find_restarts(frames, events)
+        return restart_during(self._restarts[2], index)
 
     def _draw_restart(self, screen, view, radius, restart, frame, mode):
         """Mark the recorded restart spot during the stoppage that precedes it."""
@@ -757,9 +759,9 @@ class Renderer:
                 parts.append((f"{len(visible)} of {total} players tracked", small, AMBER, 0))
             if ball is None:
                 parts.append(("Ball not tracked", small, AMBER, space if parts else 0))
-            if frame.ball.alive is False and ball is not None:
-                parts.append(("Ball out of play", small, SECOND, space if parts else 0))
             right = parts or [(f"All {total} players tracked", small, SECOND, 0)]
+            if frame.ball.alive is False and ball is not None:
+                right.append(("Ball out of play", small, SECOND, space))
         # Time on the left, richest variant that fits beside the coverage.
         if gap:
             variants = [[("Recording gap", size, AMBER, 0)]]

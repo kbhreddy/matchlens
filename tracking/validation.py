@@ -78,6 +78,7 @@ def validate_sequence(sequence: TrackingSequence) -> None:
             height = frame.ball.height
             require(height is None or (frame.ball.position is not None and number(height)
                                        and height >= 0), "Invalid ball height")
+            require(frame.ball.alive is None or type(frame.ball.alive) is bool, "Invalid ball status")
             require(isinstance(frame.players, tuple), "Invalid players")
             tracks, players = set(), set()
             for obs in frame.players:

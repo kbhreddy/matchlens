@@ -29,8 +29,8 @@ RECORDED = {"observed", "unknown", "synthetic"}
 class Shown:
     players: dict          # track_id -> displayed point in metres
     ball: Point | None
-    fraction: float
-    ball_height: float | None = None  # metres above the pitch, blended like position        # 0 when showing a recorded sample exactly
+    fraction: float        # 0 when showing a recorded sample exactly
+    ball_height: float | None = None  # metres above the pitch, blended like position
 
 
 def _between(a, b, f):

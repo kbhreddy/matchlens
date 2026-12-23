@@ -1,5 +1,6 @@
 """Portable adapter checks plus optional tests against the local official release."""
 
+from math import dist
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -75,7 +76,7 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(len(held), 1)
         self.assertTrue(all(by_id[n].ball.alive is False for n in range(10132, 10415)))
         self.assertTrue(by_id[10131].ball.alive and by_id[10415].ball.alive)
-        self.assertGreater(__import__("math").dist(by_id[10414].ball.position, by_id[10415].ball.position), 5)
+        self.assertGreater(dist(by_id[10414].ball.position, by_id[10415].ball.position), 5)
 
     def test_real_motion_blends_between_consecutive_samples_only_while_playing(self):
         from studio.motion import shown
