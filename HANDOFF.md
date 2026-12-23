@@ -92,5 +92,14 @@ match before rendering. The pinned adapter is in tracking/idsse.py.
 
 ## Next milestone
 
-Batch 5 covers profiling, regression checks, demo preparation and release
-readiness. Profile real clip loading and playback at multiple window sizes. Use the fictional demo for public examples.
+Read the local V2.5 master prompt and [expanded roadmap](ROADMAP.md#match-events-and-engineering-skills).
+Batch 4C is the last completed implementation. The proposed next batch is
+4D for football events and GitHub Actions CI, followed by 4E for verified
+Studio event alignment. Confirm the batch scope before implementation.
+Batch 5 profiling and release preparation remain pending. SQL, FastAPI,
+Docker and PostgreSQL have separate planned verification steps.
+
+The five local Premier League fixtures contain yellow cards in both foul
+and misconduct records, tackles and corner passes. Use synthetic cases for
+second yellows and straight reds. The installed J03WMX files contain match
+metadata and positions only. Check event feed availability independently.

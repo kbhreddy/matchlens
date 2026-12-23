@@ -13,15 +13,53 @@ V2.0.0 covers local event analysis, comparisons, exports and static reports. See
 | Passing | Player summaries, mapped passes and weighted directed connections |
 | Verification | Synthetic tests and offline integration checks on five fixtures |
 
-## Future experiments
+## V2.5 status and proposed next steps
 
-The [Big Five requirement](PROJECT_PLAN.md#permanent-competition-scope) applies
-to every milestone. Start with the synthetic replay, then prioritize DFL/IDSSE
-Bundesliga tracking for real-match demos. Reserve Metrica for testing only.
+Batch 4C completed the first real Bundesliga replay. Batches 1–4C cover
+tracking validation, pitch rendering, playback, player interaction, the
+desktop redesign and verified Köln–Bayern clips. V2.5 remains in development.
+
+### Match events and engineering skills
+
+The following work is planned. Each stage has its own verification step.
+Keep the existing V2 CLI and versioned JSON contracts stable. Apply the
+[Big Five requirement](PROJECT_PLAN.md#permanent-competition-scope) throughout.
+Use synthetic examples publicly and reserve Metrica for tests.
+
+| Proposed order | Work | Acceptance check |
+| --- | --- | --- |
+| 4D · Football events | Add a provider-aware event module beside shots and passing. Cover yellow cards, second-yellow dismissals, straight reds, tackles, corners, fouls, offsides and substitutions. | Reconcile player and team totals with unique source records. Test partial coverage, duplicates and disciplinary edge cases. |
+| 4E · Studio events | Verify a matching DFL event feed for J03WMX and align its periods, player IDs and timestamps with tracking. Add an event list and seekable timeline markers where supported. | Check alignment at known moments in each half and after substitutions. Disable unsupported categories or seeking when evidence is insufficient. |
+| 5 · V2.5 readiness | Profile clip loading and playback, check controls and layouts, prepare demo and release documentation. | Recheck synthetic and local replay, V2 compatibility and data exclusions. Public release requires separate approval. |
+| Engineering · SQL | Use Python sqlite3 for fixtures, teams, players, shots, passes and additional events. Include repeatable imports and SQL queries for match summaries and player rankings. | Import twice without duplicates. Verify joins, grouped counts and known xG against the Python results. |
+| Engineering · FastAPI | Add an optional read-only API for fixtures, match stats and filtered events over the query layer. | Test response schemas, invalid filters, missing fixtures and unknown values. Keep Studio independent of the server. |
+| Engineering · Docker | Package the CLI and API with a Dockerfile, a synthetic example and explicit local data mounts. | Build and smoke-test the image. Exclude raw data, databases, credentials and reports from the build context. |
+| Engineering · PostgreSQL | Exercise the same MatchLens queries on PostgreSQL as an optional backend after SQLite. Account and saved-match features belong to Barça Intelligence. | Test migrations and compare query results on the same synthetic fixture across both databases. |
+
+Introduce GitHub Actions CI alongside 4D. Run tests on every push and pull
+request using synthetic data, including headless Studio checks. Add API,
+database and container checks as those components land. Keep private fixture
+checks local. Automated deployment is a separate future decision.
+
+### Event counting rules for 4D
+
+- Reuse the event snapshot from `loader.load_match_with_events`. Preserve
+  provider, fixture, event ID, period, clock, team, player and outcome when
+  available. Represent unavailable coverage separately from a verified zero.
+- Check both foul and misconduct records for sanctions. Keep first yellows,
+  second yellows and straight reds distinct. Count a second-yellow dismissal
+  once in dismissal totals. Separate player and staff sanctions when known.
+- Distinguish tackle attempts from recorded outcomes and corners taken from
+  corners awarded. Avoid double-counting linked records for the same action.
+- Add synthetic tests for straight reds, second yellows, missing identities,
+  repeated events and valid zero counts. Compare against all five local V2
+  fixtures. Never attach their events to Köln–Bayern or infer cards, tackles
+  or set pieces from movement alone.
+
+## Future experiments
 
 | Stage | First experiment | Evidence needed before expanding |
 |---|---|---|
-| V2.5 Pygame Tactical Studio | Replay synthetic or verified Big Five tracking with a shared clock, play, pause and seek. Keep rendering separate from analysis. | Check frame timestamps, IDs, pitch orientation and missing samples. Event data alone cannot establish continuous movement. |
 | V3 Detection and tracking | Label a short permitted clip. Evaluate player and ball detection separately, then associate players across frames. | Measure precision and recall separately, ball visibility, ID switches, occlusions and processing time. A small or hidden ball is a major risk. |
 | V3 Calibration and movement | Map visible pitch landmarks to field coordinates and recalibrate after camera cuts. Start with occupancy heatmaps. | Check held-out landmark error and time coverage. Estimate speed only from validated metric positions and timestamps. Test smoothing against reference tracks and exclude gaps. |
 | V4 Tactical replay | Synchronize video, tracks and event passes. Estimate possession from ball proximity and continuity, allowing unknown intervals. | Compare possession transitions and inferred passer/recipient pairs with manual labels. Show timing drift and uncertainty during replay. |
