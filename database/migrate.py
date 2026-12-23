@@ -48,7 +48,8 @@ def migrate(conn) -> list[int]:
             conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations ("
                          "version INTEGER PRIMARY KEY, name TEXT NOT NULL, "
                          "checksum TEXT NOT NULL, applied_at TEXT NOT NULL)")
-            history = dict(conn.execute("SELECT version, checksum FROM schema_migrations").fetchall())
+            rows = conn.execute("SELECT version, checksum FROM schema_migrations").fetchall()
+            history = dict(rows)
             known = _migrations()
             if history and max(history) > len(known):
                 raise DatabaseError("Database schema is newer than this MatchLens version")

@@ -26,7 +26,8 @@ class MigrationTests(unittest.TestCase):
         with closing(connect(self.path)) as conn:
             migrate(conn)
             with self.assertRaises(sqlite3.IntegrityError):
-                conn.execute("INSERT INTO seasons(competition_id, source_ref, name) VALUES (9, 'x', 'x')")
+                conn.execute("INSERT INTO seasons(competition_id, source_ref, name) "
+                             "VALUES (9, 'x', 'x')")
 
     def test_read_only_connection_cannot_write(self):
         with closing(connect(self.path)) as conn:
