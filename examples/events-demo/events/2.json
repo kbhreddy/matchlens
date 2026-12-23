@@ -1,0 +1,22 @@
+[
+  {"id": "synthetic-1", "index": 1, "period": 1, "minute": 0, "second": 0, "team": {"id": 1}, "type": {"name": "Half Start"}},
+  {"id": "synthetic-2", "index": 2, "period": 1, "minute": 0, "second": 0, "team": {"id": 2}, "type": {"name": "Half Start"}},
+  {"id": "synthetic-3", "index": 3, "period": 1, "minute": 3, "second": 0, "team": {"id": 1}, "type": {"name": "Duel"}, "player": {"id": 10, "name": "Player P10"}, "duel": {"type": {"name": "Tackle"}, "outcome": {"name": "Success In Play"}}},
+  {"id": "synthetic-4", "index": 4, "period": 1, "minute": 7, "second": 0, "team": {"id": 2}, "type": {"name": "Pass"}, "player": {"id": 20, "name": "Player P20"}, "pass": {"type": {"name": "Corner"}, "outcome": {"name": "Incomplete"}}},
+  {"id": "synthetic-5", "index": 5, "period": 1, "minute": 7, "second": 0, "team": {"id": 1}, "type": {"name": "Clearance"}, "player": {"id": 11, "name": "Player P11"}},
+  {"id": "synthetic-6", "index": 6, "period": 1, "minute": 13, "second": 0, "team": {"id": 1}, "type": {"name": "Foul Committed"}, "player": {"id": 10, "name": "Player P10"}, "foul_committed": {"card": {"name": "Yellow Card"}}},
+  {"id": "synthetic-7", "index": 7, "period": 1, "minute": 13, "second": 0, "team": {"id": 2}, "type": {"name": "Foul Won"}, "player": {"id": 21, "name": "Player P21"}},
+  {"id": "synthetic-8", "index": 8, "period": 1, "minute": 14, "second": 0, "team": {"id": 2}, "type": {"name": "Pass"}, "player": {"id": 20, "name": "Player P20"}, "pass": {"type": {"name": "Free Kick"}}},
+  {"id": "synthetic-9", "index": 9, "period": 1, "minute": 27, "second": 0, "team": {"id": 1}, "type": {"name": "Pass"}, "player": {"id": 11, "name": "Player P11"}, "pass": {"recipient": {"id": 12, "name": "Player P12"}, "outcome": {"name": "Pass Offside"}}},
+  {"id": "synthetic-10", "index": 10, "period": 1, "minute": 45, "second": 0, "team": {"id": 1}, "type": {"name": "Half End"}},
+  {"id": "synthetic-11", "index": 11, "period": 1, "minute": 45, "second": 0, "team": {"id": 2}, "type": {"name": "Half End"}},
+  {"id": "synthetic-12", "index": 12, "period": 2, "minute": 45, "second": 0, "team": {"id": 1}, "type": {"name": "Half Start"}},
+  {"id": "synthetic-13", "index": 13, "period": 2, "minute": 45, "second": 0, "team": {"id": 2}, "type": {"name": "Half Start"}},
+  {"id": "synthetic-14", "index": 14, "period": 2, "minute": 48, "second": 0, "team": {"id": 1}, "type": {"name": "Interception"}, "player": {"id": 11, "name": "Player P11"}, "interception": {"outcome": {"name": "Won"}}},
+  {"id": "synthetic-15", "index": 15, "period": 2, "minute": 55, "second": 0, "team": {"id": 2}, "type": {"name": "Substitution"}, "player": {"id": 21, "name": "Player P21"}, "substitution": {"outcome": {"name": "Tactical"}, "replacement": {"id": 23, "name": "Player P23"}}},
+  {"id": "synthetic-16", "index": 16, "period": 2, "minute": 61, "second": 0, "team": {"id": 1}, "type": {"name": "Foul Committed"}, "player": {"id": 10, "name": "Player P10"}, "foul_committed": {"card": {"name": "Second Yellow"}}},
+  {"id": "synthetic-17", "index": 17, "period": 2, "minute": 61, "second": 0, "team": {"id": 2}, "type": {"name": "Foul Won"}, "player": {"id": 23, "name": "Player P23"}},
+  {"id": "synthetic-18", "index": 18, "period": 2, "minute": 76, "second": 0, "team": {"id": 2}, "type": {"name": "Bad Behaviour"}, "player": {"id": 20, "name": "Player P20"}, "bad_behaviour": {"card": {"name": "Red Card"}}},
+  {"id": "synthetic-19", "index": 19, "period": 2, "minute": 90, "second": 0, "team": {"id": 1}, "type": {"name": "Half End"}},
+  {"id": "synthetic-20", "index": 20, "period": 2, "minute": 90, "second": 0, "team": {"id": 2}, "type": {"name": "Half End"}}
+]

@@ -141,6 +141,44 @@ print(clip.period_start_utc, clip.frames[0].frame_id, clip.frames[0].timestamp_u
   tests use fabricated samples. Local integration checks run when the
   position file is installed.
 
+### Koln Bayern event feed
+
+The [DFL/IDSSE v1 manifest](https://api.figshare.com/v2/articles/28196177/versions/1)
+lists [event file 51643493](https://ndownloader.figshare.com/files/51643493)
+alongside the verified metadata and positions. Credit DFL and
+[Bassek et al.](https://doi.org/10.1038/s41597-025-04505-y) under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The optional original XML stays under ignored data/raw/. Studio still requires
+only the pair above. To repeat the local investigation after installing that pair,
+use a fresh destination for the event file.
+
+```sh
+dir=data/raw/tracking/J03WMX
+curl -fL --no-clobber https://ndownloader.figshare.com/files/51643493 -o "$dir/events.xml"
+python -m unittest discover -s tests -p test_idsse_events.py -v
+```
+
+The 776,578-byte file matches the manifest MD5 `2d88e180a1f63c7e4157feb980fc7255`.
+The local test pins SHA-256 and checks match, roster and half clocks.
+All 1,715 Event elements have unique IDs and carry DFL-MAT-J03WMX.
+Player, recipient, substitution and duel IDs resolve to the roster.
+Treat the following as observations about the raw file, pending a 4E adapter.
+
+- There are 108 Delete entries and 199 adjacent timestamp reversals in file
+  order. Preserve source identity, exclude deletion markers from play and
+  establish ordering before seeking. Inspect nested restarts and VAR decisions
+  before counting. TacklingGame includes both air and ground contests.
+- Resolve timezone offsets before comparing EventTime with position T.
+  Only two KickOff entries specify GameSection. Relative to the first tracked
+  sample, these kickoffs occur 370 ms early in half one and 30 ms late in half
+  two. The first kickoff falls outside playback. Final whistles precede the
+  final tracked samples by 8.06 s and 6.26 s respectively.
+- Across ten substitutions, EventTime minus the incoming player's first
+  tracked time ranges from −3.28 s to +2.72 s. The Müller change is +1.92 s.
+  Check both halves and roster changes independently. A global clock shift
+  cannot establish frame accuracy. Keep unsupported seeking disabled and
+  distinguish event timestamps from observed lineup transitions.
+
 ## Metrica Sports Sample Game 1 — testing only
 
 The competition is unidentified. Use these files only for adapter and regression

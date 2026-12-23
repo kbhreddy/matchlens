@@ -12,6 +12,35 @@ MatchLens reads local StatsBomb Open Data files, calculates shot and passing met
 - Inspect synthetic [match](examples/match-v1.json), [batch](examples/batch-v1.json), [timeline](examples/timeline-v1.json) and [passing](examples/passing-v1.json) outputs without downloading match data.
 - Jump to [single-match export](#export-a-match), [batch comparisons](#compare-local-matches), [shots](#shot-maps-and-cumulative-xg) or [passing](#passing-analysis-and-networks).
 
+## Football events (V2.5 development)
+
+Run the separate fictional event fixture from this development checkout.
+Choose a new output filename. The command prints the usual V2 match summary
+and writes player and team statistics alongside the supporting event IDs.
+
+```sh
+python match_analysis.py --data-dir examples/events-demo --match-id 2 --events-json events-demo.json
+```
+
+Northbank player P10 receives a yellow and a second yellow, resulting in one
+dismissal. Harbour player P20 receives a straight red. Inspect the counts
+without writing a file using Python 3.13 and the standard library.
+
+```python
+from football_events import analyze_events
+from loader import load_match_with_events
+
+report = analyze_events(*load_match_with_events(2, 27, 2, "examples/events-demo"))
+for team in report["teams"]:
+    print(team["name"], team["counts"]["dismissals"], team["counts"]["corners_taken"])
+```
+
+The single-match `--events-json` option also covers tackles, other defensive
+actions, set pieces, fouls, offsides and substitutions. See the [counting rules
+and coverage limits](data/EVENTS.md) before comparing players. The [CI workflow](.github/workflows/tests.yml)
+runs portable core and headless graphics tests on pushes and pull requests.
+Real fixtures stay local. The published V2.0.0 tag predates this feature.
+
 ## Tactical Studio preview (V2.5 development)
 
 From a checkout containing `studio/`, run the following in a Python 3.13

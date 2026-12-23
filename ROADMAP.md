@@ -15,28 +15,28 @@ V2.0.0 covers local event analysis, comparisons, exports and static reports. See
 
 ## V2.5 status and proposed next steps
 
-Batch 4C completed the first real Bundesliga replay. Batches 1–4C cover
+Batch 4D added [football events](data/EVENTS.md) and a GitHub Actions workflow. Batches 1–4C cover
 tracking validation, pitch rendering, playback, player interaction, the
 desktop redesign and verified Köln–Bayern clips. V2.5 remains in development.
 
 ### Match events and engineering skills
 
-The following work is planned. Each stage has its own verification step.
+Each stage has its own verification step. Batch 4E is next, pending approval.
 Keep the existing V2 CLI and versioned JSON contracts stable. Apply the
 [Big Five requirement](PROJECT_PLAN.md#permanent-competition-scope) throughout.
 Use synthetic examples publicly and reserve Metrica for tests.
 
 | Proposed order | Work | Acceptance check |
 | --- | --- | --- |
-| 4D · Football events | Add a provider-aware event module beside shots and passing. Cover yellow cards, second-yellow dismissals, straight reds, tackles, corners, fouls, offsides and substitutions. | Reconcile player and team totals with unique source records. Test partial coverage, duplicates and disciplinary edge cases. |
-| 4E · Studio events | Verify a matching DFL event feed for J03WMX and align its periods, player IDs and timestamps with tracking. Add an event list and seekable timeline markers where supported. | Check alignment at known moments in each half and after substitutions. Disable unsupported categories or seeking when evidence is insufficient. |
+| 4D · Complete locally | StatsBomb event report, synthetic fixture and GitHub Actions workflow. | Reconciled all five pinned fixtures. Tested partial coverage, duplicates and disciplinary edge cases. Hosted CI awaits an approved push. |
+| 4E · Studio events | Use the [verified J03WMX feed](data/TRACKING.md#koln-bayern-event-feed) to align periods, player IDs and timestamps with tracking. Add an event list and seekable timeline markers where supported. | Check alignment at known moments in each half and after substitutions. Disable unsupported categories or seeking when evidence is insufficient. |
 | 5 · V2.5 readiness | Profile clip loading and playback, check controls and layouts, prepare demo and release documentation. | Recheck synthetic and local replay, V2 compatibility and data exclusions. Public release requires separate approval. |
 | Engineering · SQL | Use Python sqlite3 for fixtures, teams, players, shots, passes and additional events. Include repeatable imports and SQL queries for match summaries and player rankings. | Import twice without duplicates. Verify joins, grouped counts and known xG against the Python results. |
 | Engineering · FastAPI | Add an optional read-only API for fixtures, match stats and filtered events over the query layer. | Test response schemas, invalid filters, missing fixtures and unknown values. Keep Studio independent of the server. |
 | Engineering · Docker | Package the CLI and API with a Dockerfile, a synthetic example and explicit local data mounts. | Build and smoke-test the image. Exclude raw data, databases, credentials and reports from the build context. |
 | Engineering · PostgreSQL | Exercise the same MatchLens queries on PostgreSQL as an optional backend after SQLite. Account and saved-match features belong to Barça Intelligence. | Test migrations and compare query results on the same synthetic fixture across both databases. |
 
-Introduce GitHub Actions CI alongside 4D. Run tests on every push and pull
+The [4D workflow](.github/workflows/tests.yml) targets every push and pull
 request using synthetic data, including headless Studio checks. Add API,
 database and container checks as those components land. Keep private fixture
 checks local. Automated deployment is a separate future decision.

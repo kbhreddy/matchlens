@@ -1,0 +1,40 @@
+name: MatchLens tests
+
+"on": [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [core, graphics]
+    env:
+      MPLBACKEND: Agg
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+      PYGAME_HIDE_SUPPORT_PROMPT: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install optional plotting and Studio packages
+        if: matrix.environment == 'graphics'
+        run: |
+          python -m pip install -r requirements-plots.txt -r requirements-studio.txt
+          python -c "import matplotlib, mplsoccer, pygame; assert pygame.IS_CE"
+      - name: Run portable tests
+        run: |
+          test ! -e data/raw
+          python -m unittest discover -s tests -v
+      - name: Exercise the synthetic CLI
+        run: |
+          python match_analysis.py --data-dir examples/demo --match-id 1
+          python match_analysis.py --data-dir examples/events-demo --match-id 2 --events-json "$RUNNER_TEMP/events.json"

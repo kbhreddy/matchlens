@@ -86,11 +86,15 @@ def main(argv=None):
                         help="Write pass maps, networks and detailed JSON for one match")
     parser.add_argument("--pass-json", type=Path, metavar="FILE",
                         help="Write passing data without requiring plotting packages")
+    parser.add_argument("--events-json", type=Path, metavar="FILE",
+                        help="Write single-match football events and player/team counts")
     args = parser.parse_args(argv)
     if args.source_revision is not None and args.export_json is None:
         parser.error("--source-revision requires --export-json")
     try:
         if args.batch or args.fixture or args.team_id is not None or len(args.match_id or []) > 1:
+            if args.events_json:
+                parser.error("--events-json requires a single match without batch flags")
             if args.pass_report or args.pass_json:
                 parser.error("Passing analysis requires a single match without batch flags")
             if args.shot_report:
@@ -98,11 +102,16 @@ def main(argv=None):
             return _run_batch(args)
         match_id = args.match_id[0] if args.match_id else MATCH_ID
         result, events = load_match_with_events(args.competition_id, args.season_id, match_id, args.data_dir)
+        if args.events_json:
+            from football_events import analyze_events, write_events_json
+            report = analyze_events(result, events)
         if args.pass_report or args.pass_json:
             from passing import analyze_passes, write_pass_json
             passes = analyze_passes(result, events)
         if args.export_json is not None:
             write_export(result, args.export_json, source_revision=args.source_revision)
+        if args.events_json:
+            write_events_json(report, args.events_json)
         if args.shot_report:
             from plots import write_report
             write_report(result, args.shot_report)

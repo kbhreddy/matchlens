@@ -1,5 +1,21 @@
 # MatchLens V2.5 development handoff
 
+## Batch 4D complete locally — football events and CI
+
+Run the [fictional event demo](README.md#football-events-v25-development)
+with `.venv/bin/python match_analysis.py --data-dir examples/events-demo --match-id 2 --events-json events-demo.json`.
+Use a new filename. Read [event coverage and counting rules](data/EVENTS.md).
+The report uses the existing loader snapshot and has an independent version.
+V2 defaults and schemas, the Liquid Glass UI and tracking playback are unchanged.
+
+Verified 126 local tests and `.venv/bin/python verify_release.py --plots` on
+five checksum-pinned Premier League matches. The verifier compares per-event
+credits and team and player totals with numeric source codes. In a copy without
+raw files, 85 core tests passed with 41 skips and 122 graphics tests passed
+with four local checks skipped. The [workflow](.github/workflows/tests.yml)
+test commands passed locally on macOS. Hosted Ubuntu execution awaits an approved
+push. Keep both Git identities on the verified GitHub no-reply address.
+
 ## Batch 4C complete — Bundesliga replay
 
 Run `.venv/bin/python -m studio --match koln-bayern` from the project root.
@@ -93,13 +109,12 @@ match before rendering. The pinned adapter is in tracking/idsse.py.
 ## Next milestone
 
 Read the local V2.5 master prompt and [expanded roadmap](ROADMAP.md#match-events-and-engineering-skills).
-Batch 4C is the last completed implementation. The proposed next batch is
-4D for football events and GitHub Actions CI, followed by 4E for verified
-Studio event alignment. Confirm the batch scope before implementation.
-Batch 5 profiling and release preparation remain pending. SQL, FastAPI,
-Docker and PostgreSQL have separate planned verification steps.
+Batch 4E requires approval. Review the [DFL event investigation](data/TRACKING.md#koln-bayern-event-feed)
+before adding timeline markers. The original XML is installed locally alongside
+the verified pair. Its kickoff offsets differ by half, and substitution times
+differ from observed lineup changes. Preserve those differences. Never reuse
+Premier League events for the Bundesliga replay. Use High reasoning effort for
+clock alignment and identity checks, then Medium for routine implementation.
 
-The five local Premier League fixtures contain yellow cards in both foul
-and misconduct records, tackles and corner passes. Use synthetic cases for
-second yellows and straight reds. The installed J03WMX files contain match
-metadata and positions only. Check event feed availability independently.
+Batch 5 profiling and release preparation remain pending. SQL with SQLite,
+FastAPI, Docker and PostgreSQL follow as separate engineering milestones.

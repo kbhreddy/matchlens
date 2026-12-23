@@ -30,6 +30,7 @@ The standalone Python engine supports local event analysis, comparable match rep
 | batch.py | Deduplicate fixture keys and aggregate each team within competition and season |
 | export.py | Produce and validate versioned match and batch documents |
 | shots.py and passing.py | Build shot timelines, passing metrics and directed edges without graphics dependencies |
+| football_events.py | Attribute StatsBomb sanctions, defensive actions, restarts, fouls, offsides and substitutions to teams and players with [source evidence](data/EVENTS.md) |
 | plots.py and pass_plots.py | Render local static reports using optional plotting packages |
 | match_analysis.py | Parse CLI options, print the report and return exit status |
 | verify_release.py | Verify pinned local fixtures and compare reports against event records |
