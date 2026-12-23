@@ -1,0 +1,15 @@
+# Lint the web foundation only. Earlier modules are left as they are.
+target-version = "py313"
+line-length = 100
+include = [
+    "database/**/*.py",
+    "api/**/*.py",
+    "tests/api_fixture.py",
+    "tests/test_api.py",
+    "tests/test_importers.py",
+    "tests/test_migrations.py",
+    "tests/test_reconciliation.py",
+]
+
+[lint]
+select = ["E", "F", "I", "B", "UP"]
