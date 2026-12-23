@@ -13,35 +13,43 @@ V2.0.0 covers local event analysis, comparisons, exports and static reports. See
 | Passing | Player summaries, mapped passes and weighted directed connections |
 | Verification | Synthetic tests and offline integration checks on five fixtures |
 
-## V2.5 status and proposed next steps
+## V2.5 status and web-first plan
 
-Batch 4D added [football events](data/EVENTS.md) and a GitHub Actions workflow. Batches 1–4C cover
-tracking validation, pitch rendering, playback, player interaction, the
-desktop redesign and verified Köln–Bayern clips. V2.5 remains in development.
-
-### Match events and engineering skills
-
-Each stage has its own verification step. Batch 5 is next, pending approval.
-Keep the existing V2 CLI and versioned JSON contracts stable. Apply the
+Batches 1–4G cover tracking validation, pitch rendering, playback, player
+interaction, the desktop redesign, verified Köln–Bayern clips,
+[football events](data/EVENTS.md) and a synthetic browser replay. Batch 5A adds
+the [local database and API](README.md#local-database-and-api). V2.5 remains in
+development. MatchLens is moving to a web-first application (Next.js, React and
+TypeScript over FastAPI). The Python desktop Studio stays the reference for
+tactical accuracy. Keep the V2 CLI and JSON contracts stable and apply the
 [Big Five requirement](PROJECT_PLAN.md#permanent-competition-scope) throughout.
-Use synthetic examples publicly and reserve Metrica for tests.
 
-| Proposed order | Work | Acceptance check |
+Only 5A is approved. Every later batch needs its own approval.
+
+| Order | Work | Acceptance check |
 | --- | --- | --- |
-| 4D · Complete locally | StatsBomb event report, synthetic fixture and GitHub Actions workflow. | Reconciled all five pinned fixtures. Tested partial coverage, duplicates and disciplinary edge cases. Hosted CI awaits an approved push. |
-| 4E · Complete locally | [J03WMX clip events](data/TRACKING.md#koln-bayern-event-feed), a paged list and seekable markers. | Checked both halves and all ten lineup changes. The early first kickoff has no seek target. |
-| 4F · Complete locally | Ball status, height and restart markers. | Keep held positions distinct from live samples. |
-| 4G · Local web preparation | Shared agent workflow and offline synthetic browser replay. | Compare the browser payload to the validated Python clip and check seeking at desktop and phone widths. |
-| 5 · V2.5 readiness | Profile clip loading and playback, check controls and layouts, prepare demo and release documentation. | Recheck synthetic and local replay, V2 compatibility and data exclusions. Public release requires separate approval. |
-| Engineering · SQL | Use Python sqlite3 for fixtures, teams, players, shots, passes and additional events. Include repeatable imports and SQL queries for match summaries and player rankings. | Import twice without duplicates. Verify joins, grouped counts and known xG against the Python results. |
-| Engineering · FastAPI | Add an optional read-only API for fixtures, match stats and filtered events over the query layer. | Test response schemas, invalid filters, missing fixtures and unknown values. Keep Studio independent of the server. |
-| Engineering · Docker | Package the CLI and API with a Dockerfile, a synthetic example and explicit local data mounts. | Build and smoke-test the image. Exclude raw data, databases, credentials and reports from the build context. |
-| Engineering · PostgreSQL | Exercise the same MatchLens queries on PostgreSQL as an optional backend after SQLite. Account and saved-match features belong to Barça Intelligence. | Test migrations and compare query results on the same synthetic fixture across both databases. |
+| 5A · Complete locally | SQLite schema, idempotent imports and read-only FastAPI. | API statistics equal the Python analysis on the demos and five fixtures. |
+| 5B | Next.js application with the Liquid Glass design. | Browse matches from the API at desktop and phone widths. |
+| 5C | Web Tactical Studio and tracking playback (Canvas or WebGL). | Positions, timing, gaps, ball state, restarts and events match the desktop reference. |
+| 5D | Match dashboards and football analytics. | Every figure traces to the API and shows unknowns as unknown. |
+| 6A | Video upload and background processing. | Local permitted files only, with provenance and limits recorded. |
+| 6B | Computer vision: player and ball detection and tracking. | Measured precision and recall on labelled clips. |
+| 6C | Pitch calibration and tactical reconstruction. | Checked landmark error. Unobserved intervals stay marked. |
+| 7 | PostgreSQL, Docker and private beta preparation. | Same query results on both databases. Images exclude private data. |
 
-The [4D workflow](.github/workflows/tests.yml) targets every push and pull
-request using synthetic data, including headless Studio checks. Add API,
-database and container checks as those components land. Keep private fixture
-checks local. Automated deployment is a separate future decision.
+### V2.5 readiness checks still open
+
+Fold these into 5B and 5C or run them as their own batch: profile desktop clip
+loading and playback (including the event panel and dense timelines), check
+controls and layouts, verify Safari, prepare the demo and release
+documentation, and recheck V2 compatibility and data exclusions. Windows and
+Linux Studio remain unverified. Hosted CI awaits an approved push. Public
+release needs separate approval.
+
+The [CI workflow](.github/workflows/tests.yml) runs standard-library, graphics
+and API jobs on synthetic data. Keep private fixture checks local. Automated
+deployment is a separate future decision. Account and saved-match features
+belong to Barça Intelligence.
 
 ### Event counting rules for 4D
 

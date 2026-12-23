@@ -48,7 +48,21 @@ The standalone Python engine supports local event analysis, comparable match rep
 | plots.py and pass_plots.py | Render local static reports using optional plotting packages |
 | match_analysis.py | Parse CLI options, print the report and return exit status |
 | verify_release.py | Verify pinned local fixtures and compare reports against event records |
+| tracking/ and web_replay.py | Validate tracking sources and project them to the web replay contract |
+| database/ | Versioned SQLite schema, idempotent imports of analysis results and read queries. Standard library only |
+| api/ | Local read-only FastAPI over database/ and the tracking adapters |
+
+## Data layer decisions
+
+- Importers store what the analysis modules decide, including statistic
+  credits. SQL only counts them, so football rules live in one place.
+- Provider IDs are unique per source, so identity is (source, source_ref).
+- Tracking frames stay in their source files. The database holds relative
+  locations and digests, and the API reads bounded windows.
+- Coverage is stored per match. Counts are null, not zero, when unknown.
+- SQL stays close to the PostgreSQL subset. Porting needs identity columns,
+  a PostgreSQL driver and ILIKE for case-insensitive search.
 
 ## Boundaries for future development
 
-Keep the Python engine usable without a website. Tracking and video require separate evidence, evaluation and approval. No web integration or external inference is included.
+Keep the Python engine usable without a website. The product is moving web-first (see the [roadmap](ROADMAP.md)), with the API local by default. Tracking and video require separate evidence, evaluation and approval. No public deployment or external inference is included.

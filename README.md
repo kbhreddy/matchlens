@@ -420,6 +420,44 @@ The data has its own [user agreement](https://github.com/hudl/open-data/blob/mas
 
 See [ROADMAP.md](ROADMAP.md) for the V2 sequence. See [release verification](RELEASE.md) for the tested scope and remaining publication decisions.
 
+## Local database and API
+
+Batch 5A adds a SQLite import of the analysis and a read-only REST API. Both
+run on your machine only. From the project root with Python 3.13:
+
+```sh
+python -m pip install -r requirements-api.txt
+python -m database import-demo     # synthetic data, no downloads
+python -m api                      # http://127.0.0.1:8000/docs
+```
+
+In a uv-managed environment use `uv pip install -r requirements-api.txt`.
+`python -m database import-local` adds every match found under `data/raw/`
+(StatsBomb event files and the Köln–Bayern tracking set). `status` prints the
+schema version and row counts. Imports are safe to repeat: an unchanged input
+writes nothing and a changed one replaces that match in one transaction.
+
+The database is `data/local/matchlens.db` (git-ignored). Override it with
+`MATCHLENS_DB` or `--db`, and the raw data folder with `MATCHLENS_DATA_DIR`.
+Treat a database holding real matches like the raw files: do not commit,
+upload or share it.
+
+Endpoints sit under `/api/v1`: `health`, `competitions`, `seasons`, `matches`,
+`matches/{id}` with `stats`, `events`, `lineups` and `tracking`, `teams` and
+`players`. `/docs` documents parameters and response models. Its page loads
+the Swagger UI assets from a public CDN, so it needs a connection to render.
+
+- **Null means unknown.** Match `event_coverage` decides whether an absent
+  count is 0 (`bounded`) or null (`partial`, `unavailable`, `not_imported`).
+- **Tracking** windows are 1–60 seconds, read from the source files. The
+  `replay` field is the [web replay contract](web_replay.py) unchanged.
+  Player `source_ref` in lineups matches `trackId` for DFL data.
+- **IDs** are local database keys. Use `source` and `source_ref` for identity
+  across databases.
+
+Development checks use `requirements-dev.txt`: `ruff check`, `pyright` and
+`python -m unittest discover -s tests`.
+
 ## Offline browser preview
 
 Run `python web_preview.py` with Python 3.13 from the project root and open

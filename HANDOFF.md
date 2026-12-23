@@ -10,6 +10,49 @@ verify launch. Follow the local master prompt for privacy and publication.
 The [footage-to-video goal](ROADMAP.md#footage-to-tactical-video) is planned
 for V3 and V4. V2.5 still uses structured tracking.
 
+## Batch 5A — SQLite and FastAPI foundation
+
+Run `python -m database import-demo` (or `import-local`), then `python -m api`
+and open `http://127.0.0.1:8000/docs`. See the
+[usage notes](README.md#local-database-and-api), the
+[design decisions](PROJECT_PLAN.md#data-layer-decisions) and the
+[task plan](docs/superpowers/plans/2026-12-23-batch-5a-sqlite-api.md).
+
+- **Built:** `database/` (schema version 2, checksummed migrations, idempotent
+  StatsBomb, DFL and synthetic imports, read queries) and `api/` (13 GET
+  endpoints under `/api/v1`). Existing modules are unchanged.
+- **Data:** five Premier League fixtures (events), Köln–Bayern (squads and
+  tracking references) and the synthetic demos. No frames are stored.
+- **Dependencies:** `requirements-api.txt` pins fastapi and uvicorn.
+  `requirements-dev.txt` adds httpx2 (Starlette's test client), ruff and
+  pyright. `ruff.toml` and `pyrightconfig.json` cover the new code only. All
+  were installed in `.venv`. `playwright-cli` is a separate global tool.
+- **Checks:** 242 tests (158 earlier), `verify_release.py`, ruff, pyright and
+  a clean-clone rehearsal of the core and API jobs. A test compares team and
+  player statistics from the API with the Python analysis on both demos and
+  the five fixtures. Hosted CI has not run.
+- **Performance (development Mac):** local import 0.5 s for a 4 MB database.
+  Catalogue and statistics requests 1–7 ms. Köln–Bayern tracking about 0.3 s
+  for 10 s and 0.4 s (3.4 MB before compression) for 60 s.
+- **Independent review:** Opus reviewed `1c3140c..09ceb59`. Nothing critical
+  or important. All four minor findings are fixed with regression tests: pass
+  accuracy under partial coverage, `{}` for unknown events, two missing
+  lookup indexes and code errors reported as "unavailable".
+
+Limitations:
+
+- DFL match events are not imported (`not_imported`, statistics null). Events
+  for a requested clip come with the tracking response.
+- Tracking re-hashes the 420 MB position file on every request. Cache the
+  verification before 5C streams windows continuously.
+- StatsBomb lineups hold starters and used substitutes, not the unused bench.
+- A provider renaming a team is rejected as an identity conflict. Player
+  names follow the latest import. No cross-match aggregates yet.
+- Name search ignores case for ASCII only. `/docs` needs the Swagger CDN.
+- No CORS. 5B must add an exact local origin or proxy through Next.js.
+- Restart markers are still derived only in Studio. Windows and Linux are
+  unverified.
+
 ## Batch 4G — shared workflow and browser preparation
 
 Codex reads AGENTS.md and Claude Code imports it via CLAUDE.md. Use one
@@ -234,9 +277,6 @@ match before rendering. The pinned adapter is in tracking/idsse.py.
 
 ## Next milestone
 
-Read the local V2.5 master prompt and [expanded roadmap](ROADMAP.md#match-events-and-engineering-skills).
-Batch 5 requires approval. Profile bounded clip loading and replay, including
-the event panel and dense timelines. Check layouts, playback, the synthetic
-demo and release documentation. Use Medium for routine profiling and tests.
-Keep public release separate. SQL with SQLite, FastAPI, Docker and PostgreSQL
-follow as separate engineering milestones.
+Batch 5B (Next.js application) is next and requires approval. See the
+[web-first plan](ROADMAP.md#v25-status-and-web-first-plan), which also lists
+the V2.5 readiness checks that are still open.
