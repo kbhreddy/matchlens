@@ -80,7 +80,7 @@ def reduce_motion():
         return False
 
 
-def run(sequence, index):
+def run(sequence, index, *, events=None, show_events=False):
     try:
         pg.display.init()
         pg.font.init()
@@ -93,7 +93,9 @@ def run(sequence, index):
         window.minimum_size = (480, 350)
         renderer = Renderer(sequence)
         playback = Playback(sequence, index)
-        controls = Controls(playback, sequence.pitch)
+        controls = Controls(playback, sequence.pitch, events=events)
+        if show_events:
+            controls.open_events()
         controls.reduce_motion = reduce_motion()
         pacer = Pacer(refresh_rate())
         dirty = True
@@ -131,7 +133,8 @@ def run(sequence, index):
                 if action.type in (pg.WINDOWEXPOSED, pg.WINDOWSIZECHANGED,
                                    pg.WINDOWRESIZED, pg.WINDOWRESTORED):
                     dirty = True
-                if action.type == pg.KEYDOWN and action.key == pg.K_ESCAPE and not controls.help_open:
+                if (action.type == pg.KEYDOWN and action.key == pg.K_ESCAPE
+                        and not controls.help_open and not controls.events_open):
                     return
                 if controls.handle(action, layout):
                     dirty = True

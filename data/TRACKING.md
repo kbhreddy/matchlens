@@ -159,15 +159,46 @@ python -m unittest discover -s tests -p test_idsse_events.py -v
 ```
 
 The 776,578-byte file matches the manifest MD5 `2d88e180a1f63c7e4157feb980fc7255`.
-The local test pins SHA-256 and checks match, roster and half clocks.
+The adapter pins SHA-256 and checks match, roster and half clocks.
 All 1,715 Event elements have unique IDs and carry DFL-MAT-J03WMX.
 Player, recipient, substitution and duel IDs resolve to the roster.
-Treat the following as observations about the raw file, pending a 4E adapter.
+Use the same directory and verified clip for the optional event adapter.
 
+```python
+from tracking import load_koln_bayern
+from tracking.idsse_events import load_clip_events
+
+folder = "data/raw/tracking/J03WMX"
+clip = load_koln_bayern(folder, half=2, start=990, seconds=30)
+for row in load_clip_events(folder, clip):
+    if row.frame_index is not None:
+        print(row.label, row.timestamp_us, clip.frames[row.frame_index].frame_id)
+```
+
+The adapter creates a separate ordered tuple for the loaded clip. Each row
+preserves the provider event ID, original action type, period, signed offset
+from the half origin and relevant DFL person IDs. Team IDs resolve to the
+same club names used in Studio. Use only with the matching unmodified clip.
+The event file is optional for replay. A rejected file disables events with
+a warning. Explicit `--events` reports a startup error if loading fails.
+
+- Each 25 Hz sample covers 40 ms starting at its timestamp. The lookup
+  floors the event offset to that grid within the loaded half and clip.
+  It never interpolates or shifts samples. The event clock and tracking
+  clock can differ even when the lookup is exact. A seek identifies the
+  frame for the log time, without claiming the physical action occurred
+  on that frame.
+- Supported actions include shots and goals, disallowed goals, kickoffs,
+  throw-ins, corners, goal kicks, free kicks, penalties, ground and aerial
+  duels, fouls, offsides, yellow cards, substitutions and whistles.
+  Penalties and nested restarts each yield one row. Duels identify winner
+  and opponent. They do not establish a StatsBomb tackle classification.
+  Unmapped actions including ordinary passes, VAR review records and
+  negative decisions are omitted. The list is a selection of events.
+  A quiet clip can have no supported events.
 - There are 108 Delete entries and 199 adjacent timestamp reversals in file
-  order. Preserve source identity, exclude deletion markers from play and
-  establish ordering before seeking. Inspect nested restarts and VAR decisions
-  before counting. TacklingGame includes both air and ground contests.
+  order. The adapter excludes deletion markers and sorts by event time
+  and source ID.
 - Resolve timezone offsets before comparing EventTime with position T.
   Only two KickOff entries specify GameSection. Relative to the first tracked
   sample, these kickoffs occur 370 ms early in half one and 30 ms late in half
@@ -175,9 +206,10 @@ Treat the following as observations about the raw file, pending a 4E adapter.
   final tracked samples by 8.06 s and 6.26 s respectively.
 - Across ten substitutions, EventTime minus the incoming player's first
   tracked time ranges from −3.28 s to +2.72 s. The Müller change is +1.92 s.
-  Check both halves and roster changes independently. A global clock shift
-  cannot establish frame accuracy. Keep unsupported seeking disabled and
-  distinguish event timestamps from observed lineup transitions.
+  A change time requires consecutive samples showing the outgoing player
+  leaving and the incoming player joining. If the clip lacks this boundary,
+  the log remains seekable without a measured offset. Player selection and
+  trails stay with the original identity.
 
 ## Metrica Sports Sample Game 1 — testing only
 

@@ -76,6 +76,30 @@ The full card shows the shirt number and DFL position code. Hover for the
 player's name and club. Studio uses the supplied 25 Hz samples directly.
 Each clip lasts up to five minutes within one half. The default is 60 seconds.
 
+### Synchronized Bundesliga events
+
+Install the optional [J03WMX event XML](data/TRACKING.md#koln-bayern-event-feed)
+alongside the tracking files. Open the event list on a five-minute clip
+with a penalty goal, a yellow card and two substitutions.
+
+```sh
+python -m studio --match koln-bayern --half 2 --start 2040 --seconds 300 --events
+```
+
+Press **E** or click **Events** to open the list. Choose a row or use ↑ / ↓
+and Return to pause at the last sample at or before the logged time. Use
+the mouse wheel, Page Up / Page Down or the paging buttons to browse.
+Esc, E, Done or a click outside dismisses the list and restores prior playback.
+Hover over a timeline diamond for details. Click one to seek, or click a
+numbered group to browse nearby events. The centre of the rail still scrubs.
+
+The list shows half-relative event times and DFL frame numbers. Substitution
+rows show when the event was logged relative to the observed lineup change
+where both are in the clip. No frame is assigned to the early first kickoff.
+See the [timing and coverage limits](data/TRACKING.md#koln-bayern-event-feed).
+Without `--events`, the verified feed loads automatically when present, with
+the list initially closed. The synthetic demo stays separate.
+
 ### Fictional demo
 
 ![Synthetic replay in MatchLens Tactical Studio](examples/tracking/studio.png)
@@ -102,6 +126,8 @@ outside to restore the prior playback state.
 | Seek | | Click or drag the timeline |
 | Select / clear a track | | Click a player / empty pitch or × |
 | Toggle movement trail | T | Trail switch in the player card |
+| Browse events in a verified clip | E | Events or numbered group |
+| Seek to event and pause | ↑ / ↓ then Return | Event row or diamond |
 | Toggle track IDs | L | |
 | Switch fan / tactical view | M | Fan or Tactical in the header |
 | Open / close guide | H or ? | Playback Controls / Done |

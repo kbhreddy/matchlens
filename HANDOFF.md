@@ -10,6 +10,37 @@ verify launch. Follow the local master prompt for privacy and publication.
 The [footage-to-video goal](ROADMAP.md#footage-to-tactical-video) is planned
 for V3 and V4. V2.5 still uses structured tracking.
 
+## Batch 4E complete locally — synchronized Bundesliga events
+
+Open the [event list](README.md#synchronized-bundesliga-events) with the
+three pinned J03WMX files installed under ignored `data/raw/tracking/`.
+
+```sh
+.venv/bin/python -m studio --match koln-bayern --half 2 --start 2040 --seconds 300 --events
+```
+
+Press E or use Events. Click a row or diamond to pause at the source sample
+at or before the DFL log time. Numbered groups open the list. The default
+demo and Studio without event XML retain the original controls. Read
+[alignment and limits](data/TRACKING.md#koln-bayern-event-feed) before
+expanding coverage. The event adapter has no graphics dependency. The
+position adapter, playback clock, trails and V2 contracts are unchanged.
+
+Checked 21 windows across both halves. Of 388 supported entries, 387 had
+a frame within 40 ms at or before the logged time. The first kickoff predates
+tracking and has no seek target. Checked all ten observed substitution
+boundaries. The UI shows log offsets only when the change is visible in the
+clip. The gap between the log and the physical action remains uncertain.
+
+Independent model review approved the final changes after the signed kickoff
+time and frame-selection wording were clarified. A separate UI review used
+only synthetic mockups. Nearby markers now group, and compact text and
+substitution offsets are easier to read. Checked compact, desktop and 2×
+rendering locally. All 142 tests passed with the optional local files and
+the five-fixture release check passed with plots. In a portable copy, 95
+core tests passed with 47 skips and 136 graphics tests passed with six
+local skips. Hosted CI awaits an approved push.
+
 ## Batch 4D complete locally — football events and CI
 
 Run the [fictional event demo](README.md#football-events-v25-development)
@@ -124,12 +155,8 @@ match before rendering. The pinned adapter is in tracking/idsse.py.
 ## Next milestone
 
 Read the local V2.5 master prompt and [expanded roadmap](ROADMAP.md#match-events-and-engineering-skills).
-Batch 4E requires approval. Review the [DFL event investigation](data/TRACKING.md#koln-bayern-event-feed)
-before adding timeline markers. The original XML is installed locally alongside
-the verified pair. Its kickoff offsets differ by half, and substitution times
-differ from observed lineup changes. Preserve those differences. Never reuse
-Premier League events for the Bundesliga replay. Use High reasoning effort for
-clock alignment and identity checks, then Medium for routine implementation.
-
-Batch 5 profiling and release preparation remain pending. SQL with SQLite,
-FastAPI, Docker and PostgreSQL follow as separate engineering milestones.
+Batch 5 requires approval. Profile bounded clip loading and replay, including
+the event panel and dense timelines. Check layouts, playback, the synthetic
+demo and release documentation. Use Medium for routine profiling and tests.
+Keep public release separate. SQL with SQLite, FastAPI, Docker and PostgreSQL
+follow as separate engineering milestones.

@@ -101,6 +101,37 @@ class Layout:
         self.done = pg.Rect(0, 0, u(64 if small else 76), u(28 if small else 32))
         self.done.topright = self.panel.right - u(14 if small else 20), self.panel.top + u(12 if small else 18)
 
+        room = self.transport.right - self.buttons["speed"].right - u(18)
+        self.events_button = pg.Rect(0, 0, min(u(96), room), u(28 if c else 34))
+        self.events_button.midright = self.transport.right - u(12), self.y
+        self.page_next = pg.Rect(0, 0, u(64), u(28))
+        self.page_next.bottomright = self.panel.right - u(16), self.panel.bottom - u(12)
+        self.page_prev = self.page_next.move(-u(70), 0)
+        top = self.done.bottom + u(32)
+        space = self.page_next.top - u(8) - top
+        self.page_size = max(1, space // u(44 if small else 52))
+        self.event_rows = [pg.Rect(self.panel.left + u(12), top + i * space // self.page_size,
+                                   self.panel.width - u(24), space // self.page_size)
+                           for i in range(self.page_size)]
+
+    def marker(self, event, playback):
+        x = self.rail.width * playback.times[event.frame_index] / max(1, playback.duration_us)
+        return self.rail.left + round(x), self.rail.centery - self.u(10)
+
+    def marker_groups(self, events, playback):
+        """Keep crowded targets separate from the scrub lane. Groups open the list."""
+        groups = []
+        for i, row in enumerate(events):
+            if row.frame_index is None:
+                continue
+            x, y = self.marker(row, playback)
+            if not groups or x - groups[-1][0] >= self.u(24):
+                groups.append((x, y, [i]))
+            else:
+                groups[-1][2].append(i)
+        for x, y, indices in groups:
+            yield (x, y, ("event", indices[0]) if len(indices) == 1 else ("group", tuple(indices)))
+
     def px(self, point):
         """Window points (mouse events) to device pixels."""
         if self.scale == 1:
@@ -151,8 +182,11 @@ class Layout:
 
 
 class Controls:
-    def __init__(self, playback, pitch=None, clock=monotonic):
+    def __init__(self, playback, pitch=None, clock=monotonic, *, events=None):
         self.playback = playback
+        self.events = events  # None for unavailable, empty tuple for a verified quiet clip
+        self.events_open = False
+        self.event_cursor = 0
         self.labels = True
         self.pitch = pitch
         self.selected = None
@@ -201,6 +235,80 @@ class Controls:
         return None
 
     # ---- commands -----------------------------------------------------
+    def open_events(self):
+        if self.events is None or self.help_open or self.events_open or self.dragging:
+            return
+        self.resume = self.playback.playing
+        self.playback.pause()
+        self.events_open = True
+        self.hover = self.hover_track = self.pressed = None
+        self.event_cursor = next((i for i, row in enumerate(self.events)
+                                  if row.frame_index is not None and row.frame_index >= self.playback.index),
+                                 max(0, len(self.events) - 1))
+
+    def event_page(self, layout):
+        return self.event_cursor // layout.page_size * layout.page_size
+
+    def _event_hit(self, pos, layout):
+        if self.events_open:
+            if layout.done.collidepoint(pos):
+                return "done"
+            first = self.event_page(layout)
+            if first and layout.page_prev.collidepoint(pos):
+                return "page_prev"
+            if first + layout.page_size < len(self.events) and layout.page_next.collidepoint(pos):
+                return "page_next"
+            for i, rect in enumerate(layout.event_rows, first):
+                if i < len(self.events) and self.events[i].frame_index is not None and rect.collidepoint(pos):
+                    return ("event", i)
+        elif layout.events_button.collidepoint(pos):
+            return "events"
+        elif layout.rail.centery - layout.u(18) <= pos[1] < layout.rail.centery - layout.u(4):
+            for x, _, target in layout.marker_groups(self.events, self.playback):
+                if -layout.u(12) <= pos[0] - x < layout.u(12):
+                    return target
+        return None
+
+    def _choose_event(self, index):
+        if not self.events or self.events[index].frame_index is None:
+            return False
+        self.playback.pause()
+        self.playback.seek_frame(self.events[index].frame_index)
+        self.event_cursor = index
+        self.events_open = self.resume = False
+        self.pressed = self.hover = self.hover_track = None
+        return True
+
+    def _handle_events(self, event, layout, key, click, pos):
+        if (key in (pg.K_ESCAPE, pg.K_e) or click and
+                (layout.done.collidepoint(pos) or not layout.panel.collidepoint(pos))):
+            self.events_open = False
+            self.hover = self.pressed = None
+            if self.resume and self.playback.position_us < self.playback.duration_us:
+                self.playback.play()
+            return True
+        if click and isinstance(self.pressed, tuple):
+            return self._choose_event(self.pressed[1])
+        if key in (pg.K_RETURN, pg.K_KP_ENTER):
+            return self._choose_event(self.event_cursor)
+        delta = {pg.K_UP: -1, pg.K_DOWN: 1, pg.K_PAGEUP: -layout.page_size,
+                 pg.K_PAGEDOWN: layout.page_size}.get(key, 0)
+        if event.type == pg.MOUSEWHEEL:
+            delta = -event.y
+        if click and self.pressed in ("page_prev", "page_next"):
+            delta = layout.page_size if self.pressed == "page_next" else -layout.page_size
+        if delta and self.events:
+            self.event_cursor = max(0, min(len(self.events) - 1, self.event_cursor + delta))
+            return True
+        return False
+
+    def _hit(self, pos, layout):
+        if self.events is not None and not self.help_open:
+            target = self._event_hit(pos, layout)
+            if target or self.events_open:
+                return target
+        return layout.hit(pos, bool(self.selected), self.help_open)
+
     def _command(self, name):
         p = self.playback
         if name == "play":
@@ -228,9 +336,9 @@ class Controls:
 
     def _hover(self, pos, layout):
         self.pointer = pos
-        element = layout.hit(pos, bool(self.selected), self.help_open)
+        element = self._hit(pos, layout)
         track = None
-        if (element is None and not self.help_open and self.pitch
+        if (element is None and not self.help_open and not self.events_open and self.pitch
                 and layout.bounds.collidepoint(pos) and not self.playback.in_gap):
             track = layout.pick(self.pitch, self.playback.frame, pos, self.playback)
         if track != self.hover_track:
@@ -277,13 +385,26 @@ class Controls:
         if pos is not None:
             self.pointer = pos
         if click:
-            self.pressed = layout.hit(pos, bool(self.selected), self.help_open)
+            self.pressed = self._hit(pos, layout)
         if event.type == pg.MOUSEBUTTONUP and event.button == 1 and self.pressed and not self.dragging:
             self.pressed = None
             self._hover(pos, layout)
             return True
         if event.type == pg.MOUSEMOTION and not self.dragging:
             return self._hover(pos, layout)
+        if self.events_open:
+            return self._handle_events(event, layout, key, click, pos)
+        if not self.dragging and not self.help_open and self.events is not None:
+            if key == pg.K_e or click and self.pressed == "events":
+                self.open_events()
+                return True
+            if click and isinstance(self.pressed, tuple):
+                if self.pressed[0] == "group":
+                    first = self.pressed[1][0]
+                    self.open_events()
+                    self.event_cursor = first
+                    return True
+                return self._choose_event(self.pressed[1])
         help_keys = (pg.K_h, pg.K_SLASH, pg.K_QUESTION)
         if self.help_open:
             if (key in (pg.K_ESCAPE, *help_keys)

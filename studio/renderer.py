@@ -13,6 +13,7 @@ from tracking import idsse
 from tracking.models import TrackingFrame, TrackingSequence
 from tracking.trails import observation, trail
 from .controls import Layout
+from .event_view import draw_events, draw_markers, event_backdrop
 from .gaps import BALL, Coverage
 from .motion import shown
 from .teams import Kit, kits, label_color, needs_outline, ring_color, sides
@@ -198,6 +199,7 @@ class Renderer:
         self.background = None   # field surface sized to Layout.bounds
         self._scenes = {}
         self._scene_key = None
+        self._events_background = None
 
     # ---- cached scene -------------------------------------------------
     def coverage_for(self, frames):
@@ -356,6 +358,14 @@ class Renderer:
             self._gap_label(screen, layout, *self._pending_label)
         if controls and controls.help_open:
             draw_guide(screen, layout, controls)
+        if controls and controls.events_open:
+            key = (layout.size, self.scale, id(frame), labels, mode, selected, controls.trails)
+            if self._events_background is None or self._events_background[0] != key:
+                self._events_background = key, event_backdrop(screen, layout)
+            screen.blit(self._events_background[1], (0, 0))
+            draw_events(screen, layout, controls, self.profiles, clock)
+        else:
+            self._events_background = None
 
     def _notice(self, screen, layout, view, frame, gap, mode):
         """Say plainly what is not tracked right now, in the run-off above the pitch."""
@@ -767,6 +777,8 @@ class Renderer:
             else:
                 label = "Restart" if name == "restart" else f"{playback.speed:g}×"
                 pill(screen, layout.buttons[name], label, u(12 if c else 14), s)
+        if controls and controls.events is not None:
+            draw_markers(screen, layout, controls, self.profiles, clock)
 
 
 GUIDE = (
@@ -821,9 +833,12 @@ def draw_guide(screen, layout, controls=None):
     if not small:
         text(sheet, "Playback pauses while this guide is open.", (inset, head + u(4)), u(13), SECOND)
         head += u(22)
-    rows = (local.bottom - u(8 if small else 14) - head) / len(GUIDE)
+    guide = GUIDE
+    if controls and controls.events is not None:
+        guide = GUIDE[:-2] + (("Match events", ("E",), "Events or a diamond"),) + GUIDE[-2:]
+    rows = (local.bottom - u(8 if small else 14) - head) / len(guide)
     keys_x = round(local.width * (.44 if small else .42))
-    for i, (action, keys, mouse) in enumerate(GUIDE):
+    for i, (action, keys, mouse) in enumerate(guide):
         top = head + round(i * rows)
         hairline(sheet, (inset, top), (local.right - inset, top))
         y = top + round(rows / 2)
