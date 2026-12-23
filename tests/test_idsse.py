@@ -8,7 +8,7 @@ from xml.etree.ElementTree import fromstring
 
 from studio.gaps import Coverage
 from tracking import idsse, load_koln_bayern, TrackingError
-from tracking.models import PitchDimensions, PlayerProfile
+from tracking.models import BallObservation, PitchDimensions, PlayerProfile
 from tracking.playback import Playback
 from tracking.trails import trail
 
@@ -77,17 +77,40 @@ class AdapterTests(unittest.TestCase):
         self.assertTrue(by_id[10131].ball.alive and by_id[10415].ball.alive)
         self.assertGreater(__import__("math").dist(by_id[10414].ball.position, by_id[10415].ball.position), 5)
 
-    def test_real_motion_is_held_until_next_sample(self):
+    def test_real_motion_blends_between_consecutive_samples_only_while_playing(self):
         from studio.motion import shown
         data, metadata = fixture()
         seq = idsse._clip(data.replace(b'.040+00:00" X="0"', b'.040+00:00" X="3"'), metadata, 1, 10000, 10002)
-        self.assertNotEqual(seq.frames[0].players[-1].position, seq.frames[1].players[-1].position)
+        moved = seq.frames[0].players[-1]
+        self.assertNotEqual(moved.position, seq.frames[1].players[-1].position)
         playback = Playback(seq, clock=lambda: 0)
+        playback.seek(20000)
+        self.assertEqual(shown(playback.frame, playback).players[moved.track_id], moved.position)
         playback.play()
         playback.seek(20000)
-        points = shown(playback.frame, playback)
-        self.assertEqual(points.players, {p.track_id: p.position for p in seq.frames[0].players})
-        self.assertEqual(points.ball, seq.frames[0].ball.position)
+        x, y = shown(playback.frame, playback).players[moved.track_id]
+        self.assertAlmostEqual(x, moved.position[0] + 1.5)
+        self.assertEqual(y, moved.position[1])
+
+    def test_ball_height_and_no_blend_across_dead_ball(self):
+        from dataclasses import replace
+        from studio.motion import shown
+        data, metadata = fixture()
+        head, ball = data.split(b'TeamId="BALL"')
+        seq = idsse._clip(head + b'TeamId="BALL"' + ball.replace(b'Y="0"/>', b'Y="0" Z="1.90"/>', 1),
+                          metadata, 1, 10000, 10002)
+        self.assertEqual(seq.frames[0].ball.height, 1.9)
+        a = replace(seq.frames[0], ball=replace(seq.frames[0].ball, alive=False))
+        b = replace(seq.frames[1], ball=BallObservation((60.0, 34.0), "unknown", 0.0, alive=True))
+        playback = Playback(replace(seq, frames=(a, b)), clock=lambda: 0)
+        playback.play()
+        playback.seek(20000)
+        self.assertEqual(shown(playback.frame, playback).ball, a.ball.position)
+        b2 = replace(b, ball=replace(b.ball, alive=False))
+        playback = Playback(replace(seq, frames=(a, b2)), clock=lambda: 0)
+        playback.play()
+        playback.seek(20000)
+        self.assertEqual(shown(playback.frame, playback).ball, a.ball.position)
 
     def test_inconsistent_sources(self):
         data, metadata = fixture()

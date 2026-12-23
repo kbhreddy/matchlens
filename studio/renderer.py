@@ -16,6 +16,7 @@ from .controls import Layout
 from .event_view import draw_events, draw_markers, event_backdrop
 from .gaps import BALL, Coverage
 from .motion import shown
+from .restarts import find_restarts, restart_during
 from .teams import Kit, kits, label_color, needs_outline, ring_color, sides
 from .pitch import GOAL_AREA, GOAL_DEPTH, GOAL_WIDTH, PENALTY_AREA, PENALTY_SPOT, RADIUS, Projection, markings
 from .theme import (AMBER, EASE_OUT, FAINT, GRASS, HAIRLINE, INK, LINE, MINT, NIGHT,
@@ -101,9 +102,23 @@ def _ball_shape(surface, x, y, radius, dead):
                                     round(y - radius * .5 * cos(a))) for a in angles])
 
 
-def draw_ball(surface, point, radius, alpha=255, dead=False):
-    """A dead ball (play stopped, source holds its last position) is drawn as a hollow ring."""
+LIFT_CAP_M = 3.0  # screen lift stops here so lofted balls stay near their ground point
+
+
+def draw_ball(surface, point, radius, alpha=255, dead=False, height=None, scale=0.0):
+    """A dead ball (play stopped, source holds its last position) is drawn as a hollow ring.
+
+    A recorded height above 0.3 m draws a shadow at the ground point and lifts the
+    ball towards the viewer: up the screen and slightly larger, capped at three metres.
+    """
     x, y = map(round, point)
+    if height is not None and height > .3 and scale > 0:
+        lift = min(height, LIFT_CAP_M)
+        shadow = pg.Surface((2 * radius + 1, radius + 1), pg.SRCALPHA)
+        pg.draw.ellipse(shadow, (0, 0, 0, 70), shadow.get_rect())
+        surface.blit(shadow, (x - radius, y - radius // 2))
+        y -= round(lift * scale * .6)
+        radius = round(radius * (1 + .12 * lift))
     if alpha < 255:
         # Compose on a layer so the panel pattern fades together with the ball.
         pad = radius * 2
@@ -216,6 +231,30 @@ class Renderer:
             self.coverage = Coverage(frames, active_only=self.bundesliga)
             self._index_of = {id(f): i for i, f in enumerate(frames)}
         return self.coverage
+
+    def restart_for(self, frames, index, events):
+        """The restart ending the dead-ball stoppage at index, when it is in the clip."""
+        key = id(frames), id(events)
+        if getattr(self, "_restarts", (None,))[0] != key:
+            self._restarts = key, find_restarts(frames, events)
+        return restart_during(self._restarts[1], index)
+
+    def _draw_restart(self, screen, view, radius, restart, frame, mode):
+        """Mark the recorded restart spot during the stoppage that precedes it."""
+        x, y = map(round, view.project(restart.spot))
+        ring = max(u(7), round(radius * .9))
+        layer = pg.Surface((2 * ring + 3, 2 * ring + 3), pg.SRCALPHA)
+        c = ring + 1
+        for k in range(12):  # dashed ring: the spot is known, nothing has moved there yet
+            a = k * 2 * pi / 12
+            pg.draw.arc(layer, (255, 255, 255, 220), (1, 1, 2 * ring, 2 * ring), a, a + pi / 12, max(1, u(2)))
+        screen.blit(layer, (x - c, y - c))
+        label = restart.label
+        taker = observation(frame, restart.taker) if restart.taker else None
+        profile = self.profiles.get(taker.player_id) if taker else None
+        if profile and mode == "tactical":
+            label += f"  #{profile.shirt}"
+        text(screen, label, (x, y - ring - u(8)), u(12), INK, True, "center")
 
     def coverage_index(self, frame):
         index = self._index_of.get(id(frame))
@@ -353,7 +392,12 @@ class Renderer:
             alpha = round(255 * self.coverage.opacity(BALL, playback)) if playback else 255
             if alpha > 0:
                 draw_ball(screen, ball_point, max(u(4), round(radius * .55)), alpha,
-                          dead=frame.ball.alive is False)
+                          dead=frame.ball.alive is False, height=disp.ball_height, scale=view.scale)
+        if frame.ball.alive is False and playback is not None and not gap:
+            restart = self.restart_for(playback.frames, playback.index,
+                                       controls.events if controls else None)
+            if restart is not None:
+                self._draw_restart(screen, view, radius, restart, frame, mode)
         if hover and hover != selected and not gap and controls.tooltip_visible():
             self._tooltip(screen, layout, view, radius, frame, hover, disp)
         screen.set_clip(None)
@@ -524,10 +568,12 @@ class Renderer:
         tag = layout.synthetic
         rounded(screen, tag, rgba(MINT, 26), tag.height // 2)
         rounded(screen, tag, rgba(MINT, 110), tag.height // 2, max(1, u(1)))
-        if self.bundesliga:
+        playing = controls and controls.playback.playing
+        if self.bundesliga and not playing:
             text(screen, "Bundesliga", tag.center, u(12 if c else 13), MINT, anchor="center")
-        elif controls and controls.playback.playing:
-            for label, offset in (("Synthetic demo", -6), ("Interpolation on", 6)):
+        elif playing:
+            source = "Bundesliga" if self.bundesliga else "Synthetic demo"
+            for label, offset in ((source, -6), ("Interpolation on", 6)):
                 text(screen, label, (tag.centerx, tag.centery + u(offset)),
                      u(10 if c else 11), MINT, anchor="center")
         else:

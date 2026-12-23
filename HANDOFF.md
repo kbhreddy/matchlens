@@ -10,6 +10,32 @@ verify launch. Follow the local master prompt for privacy and publication.
 The [footage-to-video goal](ROADMAP.md#footage-to-tactical-video) is planned
 for V3 and V4. V2.5 still uses structured tracking.
 
+## Batch 4F follow-up — realistic ball motion and restarts
+
+Approved choices: blend real samples, mark restart spots, show height.
+
+- **Live motion:** Studio blends players and the ball between consecutive
+  real 40 ms samples while playing (previously synthetic only). Over the
+  first 60 s at 120 Hz, the ball stays still on only 12 of 7,195 display
+  frames, where it was held for several refreshes per sample before. The
+  ball never blends when either sample is dead, so restart jumps stay jumps.
+  The badge reads "Bundesliga / Interpolation on" while playing.
+- **Height:** loader keeps DFL Z as `BallObservation.height`. Above 0.3 m the
+  ball lifts off a ground shadow (lift capped at 3 m). Throw-ins show the ball
+  at about 2 m in the thrower's hands.
+- **Restarts (`studio/restarts.py`):** during a stoppage, a dashed ring marks
+  the recorded spot from the first live sample, plus the taker (nearest player
+  within 1.5 m). A type appears only with a matching DFL event, within ±2 s,
+  or by the taker up to 8 s later. The source can mark the ball live before the
+  logged throw. Full match: all 52 ThrowIn events matched, plus 10 corners,
+  13 goal kicks, 19 free kicks, 2 kickoffs and 1 penalty. 4 remain "Restart",
+  and 89 of 101 have a taker.
+- **Not done:** no estimated path from the held spot to the restart spot.
+  Stoppages split across a clip edge show no marker.
+- 152 tests pass (7 new, 1 rewritten). Check:
+  `.venv/bin/python -m studio --match koln-bayern --half 1 --start 0 --seconds 30 --frame 380`
+  (throw-in stoppage), then press Space.
+
 ## Batch 4F complete locally — tracking integrity audit
 
 Programmatic audit of both halves (all 145,967 Köln–Bayern samples). Raw XML

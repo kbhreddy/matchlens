@@ -141,8 +141,9 @@ details. The demo uses fictional colours. Bundesliga colours come from match met
 The surround follows each team's side at the start of the period.
 
 During playback the **Interpolation on** badge indicates that the Studio
-smooths synthetic marker motion between adjacent samples. Pause, step or
-scrub to see exact sample positions. The player card always uses source
+smooths marker motion between adjacent 40 ms samples (synthetic demo and
+Bundesliga). The ball is never blended across a dead-ball stoppage or restart.
+Pause, step or scrub to see exact sample positions. The player card always uses source
 coordinates. See [timing and interpolation](data/TRACKING.md#playback-timing).
 
 Amber timeline marks indicate missing players above the bar and missing ball

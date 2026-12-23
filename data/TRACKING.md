@@ -46,8 +46,8 @@ ends playback (14.96 s in the demo). Rendering frequency affects how many
 samples are displayed. It does not determine elapsed clip time.
 
 Within each period the playback engine selects unmodified source samples.
-The Studio alone interpolates synthetic players and the synthetic ball
-while playing. For two positions no more than 40 ms apart, it draws a
+The Studio alone interpolates players and the ball while playing, for
+synthetic samples and for Bundesliga samples (status `unknown`). For two positions no more than 40 ms apart, it draws a
 straight line using the elapsed fraction of the interval. The same
 display position is used for hit testing and the tip of the trail.
 This visual transition supplies no evidence about a real trajectory.
@@ -55,7 +55,8 @@ The sample time and card values always refer to the preceding or exact
 source sample. Pausing, stepping or dragging shows exact positions.
 
 Interpolation stops at period boundaries, explicit gaps, missing positions,
-non-synthetic observations, longer intervals and changes to track, player
+estimated or interpolated statuses, a dead ball on either side (stoppages
+and restart jumps), longer intervals and changes to track, player
 or team identity. When a frame has `gap_before`, the previous sample remains
 visible for at most one nominal interval. Any remaining gap is blank until
 the new sample. Unflagged irregular intervals hold the previous sample.
@@ -127,10 +128,16 @@ print(clip.period_start_utc, clip.frames[0].frame_id, clip.frames[0].timestamp_u
 - DFL/IDSSE data adapted for display under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
   We clip in time and convert centre-origin metres to
   `(52.5 + X, 34 - Y)` on the 105 × 68 m pitch. We retain out-of-play
-  coordinates and omit officials, ball height and provider motion metrics.
+  coordinates and ball height (Z, metres) and omit officials and provider
+  motion metrics. `BallStatus` becomes `BallObservation.alive`: during a
+  stoppage the source holds the ball where play stopped, then jumps to the
+  restart spot. Studio draws that held ball hollow, marks the recorded
+  restart spot and names its type only from a matching DFL restart event.
+  Nothing estimates the ball's path during a stoppage.
   The source does not establish per-point measurement quality for Studio.
-  Positions use status `unknown`, with no confidence or smoothing. The UI
-  label Tracked means coordinates are present.
+  Positions use status `unknown`, with no confidence. Stored positions are
+  never smoothed; display-only blending is described under playback timing.
+  The UI label Tracked means coordinates are present.
 - DFL PersonId identifies both the track and the roster entry. Team IDs
   resolve to the unique club names used throughout Studio. The card uses
   the supplied PlayingPosition code, independent of current location.

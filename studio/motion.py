@@ -8,9 +8,12 @@ alters source data, coordinates in the player card, or trails.
 No blending happens when it could suggest movement that was not recorded:
 - when paused, stepping or scrubbing (the exact recorded sample is shown)
 - across a recording gap, a period boundary or the end of the clip
-- outside the synthetic demo or beyond its 40 ms sample interval
+- beyond one 40 ms (25 Hz) source interval
 - when either sample lacks a position (missing players and ball are omitted)
 - when the track's team, identity or status differs between the two samples
+- for the ball, when either sample is dead (play stopped): the source holds the
+  ball during a stoppage and jumps at the restart, which is not a recorded path
+- for estimated or interpolated statuses, which are not source samples
 """
 
 from dataclasses import dataclass
@@ -18,12 +21,16 @@ from dataclasses import dataclass
 from tracking.models import Point
 from tracking.trails import observation
 
+# Statuses that are recorded source samples (synthetic for the demo).
+RECORDED = {"observed", "unknown", "synthetic"}
+
 
 @dataclass(frozen=True)
 class Shown:
     players: dict          # track_id -> displayed point in metres
     ball: Point | None
-    fraction: float        # 0 when showing a recorded sample exactly
+    fraction: float
+    ball_height: float | None = None  # metres above the pitch, blended like position        # 0 when showing a recorded sample exactly
 
 
 def _between(a, b, f):
@@ -42,7 +49,7 @@ def next_sample(playback):
     if following.period != current.period or following.gap_before:
         return None, 0.0
     span = playback.times[i + 1] - playback.times[i]
-    if not 0 < span <= 40_000:  # one 25 Hz demo interval
+    if not 0 < span <= 40_000:  # one 25 Hz source interval
         return None, 0.0
     fraction = (playback.position_us - playback.times[i]) / span
     return following, min(1.0, max(0.0, fraction))
@@ -56,15 +63,19 @@ def shown(frame, playback=None):
         if p.position is None:
             continue
         point = p.position
-        if p.status == "synthetic" and following is not None and f > 0:
+        if p.status in RECORDED and following is not None and f > 0:
             q = observation(following, p.track_id)
             if (q is not None and q.position is not None
                     and (q.team_id, q.player_id, q.status) == (p.team_id, p.player_id, p.status)):
                 point = _between(p.position, q.position, f)
         players[p.track_id] = point
-    ball = frame.ball.position
+    now = frame.ball
+    ball, height = now.position, now.height
     if ball is not None and following is not None and f > 0:
-        nxt = following.ball.position
-        if nxt is not None and following.ball.status == frame.ball.status == "synthetic":
-            ball = _between(ball, nxt, f)
-    return Shown(players, ball, f if following is not None else 0.0)
+        nxt = following.ball
+        if (nxt.position is not None and nxt.status == now.status and now.status in RECORDED
+                and now.alive is not False and nxt.alive is not False):
+            ball = _between(ball, nxt.position, f)
+            if height is not None and nxt.height is not None:
+                height += (nxt.height - height) * f
+    return Shown(players, ball, f if following is not None else 0.0, height)

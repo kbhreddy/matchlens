@@ -91,6 +91,35 @@ class StudioTests(unittest.TestCase):
         self.assertNotEqual(surface.get_at(centre), self.pg.Color(INK))
         self.assertNotEqual(live, self.pg.image.tobytes(surface, "RGB"))
 
+    def test_restart_spot_marked_only_during_stoppage(self):
+        from studio.controls import Layout
+        from tracking.playback import Playback
+        frames = list(self.seq.frames[60:64])
+        for i, f in enumerate(frames):
+            frames[i] = replace(f, ball=replace(f.ball, alive=i == 3))
+        seq = replace(self.seq, frames=tuple(frames))
+        surface = self.pg.Surface((1120, 820))
+        view, _ = Layout(surface.get_size()).projection(seq.pitch)
+        spot = view.project(frames[3].ball.position)
+        playback = Playback(seq, 1)
+        self.renderer.draw(surface, frames[1], labels=False, playback=playback)
+        marked = self.pg.image.tobytes(surface, "RGB")
+        # Same stoppage, but play never resumes inside the clip: no spot to mark.
+        flat = replace(seq, frames=tuple(replace(f, ball=replace(f.ball, alive=False)) for f in frames))
+        self.renderer.draw(surface, flat.frames[1], labels=False, playback=Playback(flat, 1))
+        self.assertNotEqual(marked, self.pg.image.tobytes(surface, "RGB"))
+        self.assertGreater(dist(spot, view.project(frames[1].ball.position)), 0)
+
+    def test_raised_ball_casts_shadow_at_ground_point(self):
+        from studio.renderer import draw_ball
+        flat, raised = (self.pg.Surface((80, 80)) for _ in range(2))
+        for s in (flat, raised):
+            s.fill((200, 220, 200))
+        draw_ball(flat, (40, 50), 6)
+        draw_ball(raised, (40, 50), 6, height=2.0, scale=8)
+        self.assertNotEqual(flat.get_at((40, 50)), raised.get_at((40, 50)))
+        self.assertEqual(raised.get_at((40, 50 - round(2.0 * 8 * .6))), flat.get_at((40, 50)))
+
     def test_resizing_and_label_toggle(self):
         screen = self.pg.Surface((1120, 820))
         frame = self.seq.frames[70]
