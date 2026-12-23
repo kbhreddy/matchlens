@@ -19,3 +19,10 @@ reports/
 # Local distribution archives and root-level CLI exports
 dist/
 /*.json
+
+# Local databases (may contain private match data)
+data/local/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3

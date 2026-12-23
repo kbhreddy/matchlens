@@ -1,0 +1,4 @@
+-r requirements-api.txt
+httpx2==2.18.2
+ruff==0.17.8
+pyright==1.1.414
