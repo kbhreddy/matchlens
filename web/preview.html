@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>MatchLens · Tactical Studio</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#eef3f1;background:radial-gradient(ellipse at top left,#244b58,transparent 65%),linear-gradient(140deg,#17293a,#0f1c25);min-height:100vh;font:15px system-ui;display:grid;place-items:center}
+main{width:min(94vw,1100px, max(480px, 150vh - 320px));padding:16px 0}
+header,footer,section{display:flex;align-items:center;gap:14px}
+header{justify-content:space-between;margin:0 5px 16px}
+h1{font-size:22px;letter-spacing:-.7px;margin:0}
+b,small{color:#79e3c6}
+small{letter-spacing:1.6px;text-transform:uppercase;font-weight:650}
+article{padding:clamp(10px,2vw,22px);border-radius:25px;border:1px solid #ffffff30;background:linear-gradient(150deg,#ffffff16,#1c334699);box-shadow:inset 0 1px #ffffff24,0 20px 50px #00132160;backdrop-filter:blur(24px)}
+section{justify-content:center;flex-wrap:wrap;gap:10px 24px;margin:0 0 14px;font-weight:550}
+span:before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:#00796e;outline:1px solid #ffffff80;margin-right:8px}
+span+span:before{background:#b94720}
+canvas{display:block;width:100%;border-radius:14px}
+footer{margin-top:16px}
+button{background:#79e3c6;color:#142c39;min-width:84px;border:0;border-radius:24px;cursor:pointer;padding:11px;font:bold 15px system-ui}
+input{flex:1;min-width:0;height:28px;accent-color:#79e3c6}
+output{font-variant-numeric:tabular-nums}
+@media(max-width:560px){header,footer{flex-wrap:wrap;gap:8px}section,output{font-size:12px}small{font-size:10px}button{min-width:68px;font-size:13px}}
+</style>
+<main>
+<header><h1>Match<b>Lens</b> · Tactical Studio</h1><small>Synthetic replay</small></header>
+<article>
+<section><span></span><span></span></section>
+<canvas width="2180" height="1440" aria-label="Overhead pitch with two teams and the ball"></canvas>
+<footer><button type="button">Play</button><input type="range" min="0" value="0" aria-label="Replay frame"><output></output></footer>
+</article>
+</main>
+<script type="application/json" id="clip">__REPLAY__</script>
+<script>
+"use strict";
+const replay = JSON.parse(document.querySelector("#clip").textContent);
+const {frames,teams,pitch} = replay;
+const {length:L,width:W} = pitch;
+const seek = document.querySelector("input"), button = document.querySelector("button");
+const ctx = document.querySelector("canvas").getContext("2d");
+document.querySelectorAll("span").forEach((el,i) => el.textContent = teams[i]);
+seek.max = frames.length-1;
+const last = frames.at(-1).timestampUs;
+ctx.setTransform(20,0,0,20,40,40);
+
+function circle(x,y,r,fill) {
+  ctx.beginPath();
+  ctx.arc(x,y,r,0,2*Math.PI);
+  if (fill) { ctx.fillStyle=fill; ctx.fill(); }
+  ctx.stroke();
+}
+
+function draw() {
+  const frame = frames[seek.valueAsNumber];
+  ctx.fillStyle="#dde9e1";
+  ctx.fillRect(-2,-2,L+4,W+4);
+  ctx.fillStyle="#e5efe8";
+  for(let i=0;i<12;i+=2) ctx.fillRect(i*L/12,0,L/12,W);
+  ctx.strokeStyle="#8aae9f";
+  ctx.lineWidth=.22;
+  ctx.strokeRect(0,0,L,W);
+  ctx.beginPath(); ctx.moveTo(L/2,0); ctx.lineTo(L/2,W); ctx.stroke();
+  circle(L/2,W/2,9.15);
+  circle(L/2,W/2,.22,"#8aae9f");
+  for(const side of [1,-1]) {
+    const x=side===1?0:L;
+    ctx.strokeRect(x,W/2-20.16,side*16.5,40.32);
+    ctx.strokeRect(x,W/2-9.16,side*5.5,18.32);
+    ctx.strokeRect(x,W/2-3.66,-side*1.6,7.32);
+    circle(x+side*11,W/2,.22,"#8aae9f");
+    const angle=Math.acos(5.5/9.15), centre=side===1?0:Math.PI;
+    ctx.beginPath(); ctx.arc(x+side*11,W/2,9.15,centre-angle,centre+angle); ctx.stroke();
+  }
+  ctx.strokeStyle="#ffffff";
+  for(const p of frame.players) {
+    if(p.x!==null) circle(p.x,p.y,1.26,["#00796e","#b94720"][teams.indexOf(p.teamId)] ?? "#536775");
+  }
+  const ball=frame.ball;
+  ctx.strokeStyle="#142c39";
+  if(ball.x!==null) circle(ball.x,ball.y,.83,ball.alive===false?null:ball.alive===true?"#fff":"#ffe39c");
+  document.querySelector("output").textContent =
+    (frame.timestampUs/1e6).toFixed(2)+" / "+(last/1e6).toFixed(2)+" s";
+}
+
+let request, origin;
+function pause() {
+  cancelAnimationFrame(request);
+  request=null;
+  button.textContent=seek.value===seek.max?"Replay":"Play";
+}
+function tick(now) {
+  const time=(now-origin)*1000;
+  let i=seek.valueAsNumber;
+  while(i+1<frames.length && frames[i+1].timestampUs<=time) i++;
+  if(i!==seek.valueAsNumber) { seek.value=i; draw(); }
+  if(time>=last) pause();
+  else request=requestAnimationFrame(tick);
+}
+button.onclick=()=>{
+  if(request!=null) return pause();
+  if(seek.value===seek.max) { seek.value=0; draw(); }
+  origin=performance.now()-frames[seek.valueAsNumber].timestampUs/1000;
+  button.textContent="Pause";
+  request=requestAnimationFrame(tick);
+};
+seek.oninput=()=>{ pause(); draw(); };
+draw();
+</script>
+</html>

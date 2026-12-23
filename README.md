@@ -419,3 +419,23 @@ The data has its own [user agreement](https://github.com/hudl/open-data/blob/mas
 ## Next milestones
 
 See [ROADMAP.md](ROADMAP.md) for the V2 sequence. See [release verification](RELEASE.md) for the tested scope and remaining publication decisions.
+
+## Offline browser preview
+
+Run `python web_preview.py` with Python 3.13 from the project root and open
+`reports/web/index.html` in a browser. Use Play, Pause or Replay and drag
+the slider or use its arrow keys to inspect individual samples. This proof
+uses only the bundled 105 × 68 m single-period synthetic demo. It needs no
+server or package installation. The generated file stays outside Git.
+
+[Replay contract](web_replay.py) version 1 maps a validated sequence to
+ordered frames, period-local microseconds and top-left pitch metres (right
+and down). Missing coordinates stay null. A false ball alive flag indicates
+stopped play and null means unknown. The demo uses a pale gold ball for
+unknown play status, white for live and a hollow ring for stopped play. Keep clip gaps and period boundaries
+explicit when adding streaming. The browser demo uses measured sample times
+without blending. It does not implement desktop event overlays, real-data
+playback or video processing. Track and team IDs can identify records.
+Do not publish payloads from private sources.
+
+See [shared contributor workflow](AGENTS.md) for checkpoint and review steps.

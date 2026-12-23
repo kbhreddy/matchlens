@@ -30,6 +30,8 @@ Use synthetic examples publicly and reserve Metrica for tests.
 | --- | --- | --- |
 | 4D · Complete locally | StatsBomb event report, synthetic fixture and GitHub Actions workflow. | Reconciled all five pinned fixtures. Tested partial coverage, duplicates and disciplinary edge cases. Hosted CI awaits an approved push. |
 | 4E · Complete locally | [J03WMX clip events](data/TRACKING.md#koln-bayern-event-feed), a paged list and seekable markers. | Checked both halves and all ten lineup changes. The early first kickoff has no seek target. |
+| 4F · Complete locally | Ball status, height and restart markers. | Keep held positions distinct from live samples. |
+| 4G · Local web preparation | Shared agent workflow and offline synthetic browser replay. | Compare the browser payload to the validated Python clip and check seeking at desktop and phone widths. |
 | 5 · V2.5 readiness | Profile clip loading and playback, check controls and layouts, prepare demo and release documentation. | Recheck synthetic and local replay, V2 compatibility and data exclusions. Public release requires separate approval. |
 | Engineering · SQL | Use Python sqlite3 for fixtures, teams, players, shots, passes and additional events. Include repeatable imports and SQL queries for match summaries and player rankings. | Import twice without duplicates. Verify joins, grouped counts and known xG against the Python results. |
 | Engineering · FastAPI | Add an optional read-only API for fixtures, match stats and filtered events over the query layer. | Test response schemas, invalid filters, missing fixtures and unknown values. Keep Studio independent of the server. |

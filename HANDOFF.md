@@ -10,6 +10,25 @@ verify launch. Follow the local master prompt for privacy and publication.
 The [footage-to-video goal](ROADMAP.md#footage-to-tactical-video) is planned
 for V3 and V4. V2.5 still uses structured tracking.
 
+## Batch 4G — shared workflow and browser preparation
+
+Codex reads AGENTS.md and Claude Code imports it via CLAUDE.md. Use one
+integration lead and save branch-specific Handshake notes at milestones.
+A switch is manual. Inspect dirty files and stop the previous lead first.
+
+Run `python web_preview.py` and open `reports/web/index.html`. This offline
+proof renders 375 synthetic samples with the Studio palette. The desktop
+renderer and tracking pipeline remain unchanged. There is no web server
+dependency or real match input. The next proposed web step is a read-only
+API backed by repeatable SQLite imports, pending scope approval.
+
+Independent review found no blocker. Unknown teams now have a neutral
+colour and unknown play status has a gold ball. Checked 158 tests, five
+local fixtures with plots, Chrome playback, pause, seek and replay, and
+desktop and phone layouts. Rechecked the five web tests and the standalone
+HTML after the colour change. Safari and live cross-provider takeover
+remain untested. No public deployment or hosted CI run.
+
 ## Batch 4F follow-up — realistic ball motion and restarts
 
 Approved choices: blend real samples, mark restart spots, show height.
