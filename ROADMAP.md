@@ -56,6 +56,27 @@ checks local. Automated deployment is a separate future decision.
   fixtures. Never attach their events to Köln–Bayern or infer cards, tackles
   or set pieces from movement alone.
 
+## Footage to tactical video
+
+The intended user flow is to select a permitted video, process it, review
+the tactical replay and save a synchronized video. The current Studio reads
+structured tracking data. Video input and export are future features.
+
+1. **V3 · Local import.** Start with a 15–30 second wide-angle clip from a
+   verified eligible match. Check the file, permissions, competition and season.
+   Preserve presentation timestamps and rotation. Preview the selected interval.
+2. **V3 · Tracking and calibration.** Detect players and ball, associate tracks,
+   estimate the pitch projection and validate on labeled frames. Record missing
+   positions, camera cuts, uncertain team assignment and calibration failures.
+   Feed time-stamped observations to the existing tracking interface.
+3. **V4 · Review and export.** Show the source and overhead view on one
+   timeline. Let the user inspect gaps before exporting an overhead MP4 with
+   provenance labels. Check duration, drift, period boundaries and seeks
+   against the source. Keep unobservable passages visibly marked.
+4. **Longer recordings.** Expand to full matches after testing camera changes,
+   replays, occlusions, partial pitch coverage, processing time and memory.
+   Report unsupported intervals instead of inventing a complete formation.
+
 ## Future experiments
 
 | Stage | First experiment | Evidence needed before expanding |

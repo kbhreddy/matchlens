@@ -94,6 +94,8 @@ def verify_football_events(result, events):
             subtype = data.get("type", {}).get("id")
             if subtype in restarts:
                 credits[restarts[subtype]] = pid
+            if kind == 30 and subtype == 64:
+                credits["interception_passes"] = pid
             if data.get("outcome", {}).get("id") == 76:
                 credits["offsides"] = data["recipient"]["id"]
         if kind == 19:

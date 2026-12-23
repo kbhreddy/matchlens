@@ -75,6 +75,25 @@ class FootballEventTests(unittest.TestCase):
         self.assertEqual(credits(team, 10)["unknown_cards"], 1)
         self.assertIsNone(credits(team, 10)["yellow_cards"])
 
+    def test_linked_sanctions_require_identifiable_recipient_and_card(self):
+        def pair(first, second, player=10, **details):
+            return (event("a", "Foul Committed", player, **details,
+                          foul_committed=dict(card=dict(name=first))),
+                    event("b", "Bad Behaviour", player, related_events=["a"], **details,
+                          bad_behaviour=dict(card=dict(name=second))))
+
+        with self.assertRaisesRegex(MatchDataError, "Conflicting linked dismissals"):
+            analyze(*pair("Second Yellow", "Red Card"))
+        staff = analyze(*pair("Red Card", "Red Card", None, manager=dict(id=8)))
+        self.assertEqual(staff["teams"][0]["staff_sanctions"], dict(straight_reds=1, dismissals=1))
+        unknown = analyze(*pair(None, None))
+        self.assertEqual(unknown["teams"][0]["counts"]["unknown_cards"], 2)
+        player, coach = pair("Red Card", "Red Card")
+        coach.update(player=None, manager=dict(id=10))
+        team = analyze(player, coach)["teams"][0]
+        self.assertEqual(team["staff_sanctions"]["dismissals"], 1)
+        self.assertEqual(credits(team, 10)["dismissals"], 1)
+
     def test_attempts_outcomes_and_defensive_actions(self):
         duels = [event(str(i), "Duel", duel=dict(type=dict(name="Tackle"), outcome=dict(name=o)))
                  for i, o in enumerate(("Won", "Success In Play", "Success Out", "Lost In Play",
@@ -82,12 +101,13 @@ class FootballEventTests(unittest.TestCase):
         rows = analyze(*duels, event("a", "Duel", duel=dict(type=dict(name="Aerial Lost"))),
                        event("b", "Block", block=dict(offensive=True)), event("c", "Block"),
                        event("d", "Ball Recovery", ball_recovery=dict(recovery_failure=True)),
-                       event("e", "Pressure"), event("f", "Interception"), event("g", "Clearance"))
+                       event("e", "Pressure"), event("f", "Interception"), event("g", "Clearance"),
+                       event("h", "Pass", **{"pass": dict(type=dict(name="Interception"))}))
         counts = rows["teams"][0]["counts"]
         self.assertEqual([counts[k] for k in ("tackle_attempts", "tackles_successful",
                                               "tackles_lost", "tackles_unknown")], [7, 3, 2, 2])
         for k in ("defensive_blocks", "ball_recovery_attempts", "failed_recoveries",
-                  "pressures", "interception_attempts", "clearances"):
+                  "pressures", "interception_attempts", "interception_passes", "clearances"):
             self.assertEqual(counts[k], 1)
         self.assertEqual(rows["events"][0]["timestamp"], "00:04:01.123")
         self.assertEqual(rows["events"][0]["outcome"], "Won")
@@ -121,6 +141,51 @@ class FootballEventTests(unittest.TestCase):
         self.assertEqual(credits(team, 12)["offsides"], 1)
         self.assertEqual(team["unattributed"]["offsides"], 1)
         self.assertEqual(doc["events"][2]["duplicate_of"], "b")
+        self.assertEqual(doc["events"][2]["recipient_id"], 11)
+        self.assertTrue(doc["events"][2]["recipient_conflict"])
+
+    def test_excluded_shootout_does_not_change_coverage_or_require_fields(self):
+        _, events = load_match_with_events(2, 27, 2, DEMO)
+        excluded = dict(period=5, index=len(events) + 1)
+        self.assertEqual(analyze(excluded)["coverage"], "unavailable")
+        report = analyze(*events, excluded)
+        self.assertEqual(report["coverage"], "bounded")
+        self.assertEqual(report["teams"], analyze(*events)["teams"])
+        self.assertEqual(report["shootout_events"], 1)
+
+    def test_multiple_offside_links_preserve_evidence_regardless_of_order(self):
+        def offside_pass(eid, pid):
+            data = dict(outcome=dict(name="Pass Offside"), recipient=dict(id=pid))
+            return event(eid, "Pass", **{"pass": data})
+
+        for links in (["a", "b"], ["b", "a"]):
+            offside = event("o", "Offside", None, related_events=links)
+            known = offside_pass("a", 11)
+            team = analyze(offside, known, offside_pass("b", None))["teams"][0]
+            self.assertEqual(credits(team, 11)["offsides"], 1)
+            conflict = analyze(offside, known, offside_pass("b", 12))
+            self.assertTrue(conflict["events"][0]["recipient_conflict"])
+            self.assertEqual(conflict["teams"][0]["unattributed"], {"offsides": 1})
+            other = event("other", "Offside", 11, related_events=["a"])
+            with self.assertRaisesRegex(MatchDataError, "multiple offsides"):
+                analyze(offside, known, other)
+
+    def test_half_flags_override_complete_looking_indexes(self):
+        for i, key, flag in ((0, "half_start", "late_video_start"),
+                             (-1, "half_end", "early_video_end"),
+                             (-1, "half_end", "match_suspended")):
+            with self.subTest(flag=flag):
+                match, events = load_match_with_events(2, 27, 2, DEMO)
+                events[i][key] = {flag: True}
+                report = analyze_events(match, events)
+                self.assertEqual(report["coverage"], "partial")
+                self.assertIsNone(report["teams"][0]["counts"]["corners_taken"])
+                self.assertEqual(report["teams"][1]["counts"]["corners_taken"], 1)
+
+    def test_direct_kickoff_shot(self):
+        kickoff = shot()
+        kickoff["shot"]["type"] = dict(name="Kick Off")
+        self.assertEqual(analyze(kickoff)["teams"][0]["counts"]["kick_offs"], 1)
 
     def test_empty_partial_gaps_and_unknown_players(self):
         self.assertEqual(analyze()["coverage"], "unavailable")

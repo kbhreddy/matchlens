@@ -1,5 +1,15 @@
 # MatchLens V2.5 development handoff
 
+## Batch completion workflow
+
+For every approved batch, run tests and request independent code review by
+a different model. Resolve material findings, add regression tests and
+recheck the fixes before local finalization. Record the result here, then
+open the runnable feature or readable report on the development Mac and
+verify launch. Follow the local master prompt for privacy and publication.
+The [footage-to-video goal](ROADMAP.md#footage-to-tactical-video) is planned
+for V3 and V4. V2.5 still uses structured tracking.
+
 ## Batch 4D complete locally — football events and CI
 
 Run the [fictional event demo](README.md#football-events-v25-development)
@@ -8,10 +18,15 @@ Use a new filename. Read [event coverage and counting rules](data/EVENTS.md).
 The report uses the existing loader snapshot and has an independent version.
 V2 defaults and schemas, the Liquid Glass UI and tracking playback are unchanged.
 
-Verified 126 local tests and `.venv/bin/python verify_release.py --plots` on
+Independent review approved the corrections to shootout exclusion, incomplete
+halves, linked sanctions and offside attribution. Direct kickoff shots and
+interception passes now have explicit coverage. The latter are separate
+from standalone interception attempts.
+
+Verified 131 local tests and `.venv/bin/python verify_release.py --plots` on
 five checksum-pinned Premier League matches. The verifier compares per-event
 credits and team and player totals with numeric source codes. In a copy without
-raw files, 85 core tests passed with 41 skips and 122 graphics tests passed
+raw files, 90 core tests passed with 41 skips and 127 graphics tests passed
 with four local checks skipped. The [workflow](.github/workflows/tests.yml)
 test commands passed locally on macOS. Hosted Ubuntu execution awaits an approved
 push. Keep both Git identities on the verified GitHub no-reply address.

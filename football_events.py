@@ -16,7 +16,7 @@ SIMPLE = {"Pressure": "pressures", "Clearance": "clearances", "Foul Won": "fouls
           "Foul Committed": "fouls_committed", "Offside": "offsides",
           "Interception": "interception_attempts"}
 METRICS = (*SIMPLE.values(), *RESTARTS.values(), "penalties_taken", "defensive_blocks",
-           "ball_recovery_attempts", "failed_recoveries", "tackle_attempts",
+           "ball_recovery_attempts", "failed_recoveries", "interception_passes", "tackle_attempts",
            "tackles_successful", "tackles_lost", "tackles_unknown",
            "substitutions", "substitutes_on", *CARDS.values(), "dismissals", "unknown_cards")
 
@@ -74,7 +74,9 @@ def _record(event, kind, team_id):
             raise MatchDataError("Invalid restart type")
         if kind == "Pass" and subtype in RESTARTS:
             credits[RESTARTS[subtype]] = actor
-        if kind == "Shot" and subtype in ("Free Kick", "Corner", "Penalty"):
+        if kind == "Pass" and subtype == "Interception":
+            credits["interception_passes"] = actor
+        if kind == "Shot" and subtype in ("Free Kick", "Corner", "Penalty", "Kick Off"):
             credits["penalties_taken" if subtype == "Penalty" else RESTARTS[subtype]] = actor
         if kind == "Pass" and outcome == "Pass Offside":
             credits["offsides"] = _id(data.get("recipient"))
@@ -112,30 +114,55 @@ def _record(event, kind, team_id):
     return dict(event_id=event["id"], index=event.get("index"), period=event["period"],
                 timestamp=event.get("timestamp"), minute=event.get("minute"),
                 second=event.get("second"), team_id=team_id, player_id=actor,
+                recipient_id=_id(data.get("recipient")) if kind == "Pass" else None,
                 type=kind, subtype=subtype, outcome=outcome, card=card,
                 staff=None if staff is None else dict(id=_id(staff), name=_name(staff)),
                 related_events=list(related), credits=credits)
 
 
+def _same_recipient(a, b):
+    """Compare verified identities without mixing staff and player ID spaces."""
+    if a["staff"] is not None or b["staff"] is not None:
+        return (a["staff"] is not None and b["staff"] is not None
+                and a["staff"]["id"] is not None and a["staff"]["id"] == b["staff"]["id"])
+    return a["player_id"] is not None and a["player_id"] == b["player_id"]
+
+
 def _linked_evidence(rows):
     """Prefer explicit offsides and foul cards over linked duplicate descriptions."""
     by_id = {r["event_id"]: r for r in rows}
+    offside_recipients = defaultdict(set)
     for row in rows:
         for eid in row["related_events"]:
             other = by_id.get(eid)
             if not other or (row["team_id"], row["period"]) != (other["team_id"], other["period"]):
                 continue
             a, b = sorted((row, other), key=lambda r: r["type"])
-            if (a["type"], b["type"]) == ("Offside", "Pass") and "offsides" in b["credits"]:
-                if a["player_id"] is None:
-                    a["credits"]["offsides"] = b["credits"]["offsides"]
-                del b["credits"]["offsides"]
+            if (a["type"], b["type"]) == ("Offside", "Pass") and b["outcome"] == "Pass Offside":
+                if b.get("duplicate_of", a["event_id"]) != a["event_id"]:
+                    raise MatchDataError(f"Pass linked to multiple offsides: {b['event_id']}")
+                if b["recipient_id"] is not None:
+                    offside_recipients[a["event_id"]].add(b["recipient_id"])
+                    if a["player_id"] is not None and a["player_id"] != b["recipient_id"]:
+                        b["recipient_conflict"] = True
+                b["credits"].pop("offsides", None)
                 b["duplicate_of"] = a["event_id"]
             if ((a["type"], b["type"]) == ("Bad Behaviour", "Foul Committed")
-                    and a["card"] and a["card"] == b["card"]
-                    and a["player_id"] is not None and a["player_id"] == b["player_id"]):
-                a["credits"].clear()
-                a["duplicate_of"] = b["event_id"]
+                    and a["card"] in CARDS and b["card"] in CARDS and _same_recipient(a, b)):
+                if a["card"] == b["card"]:
+                    a["credits"].clear()
+                    a["duplicate_of"] = b["event_id"]
+                elif {a["card"], b["card"]} == {"Second Yellow", "Red Card"}:
+                    raise MatchDataError(
+                        f"Conflicting linked dismissals: {a['event_id']} and {b['event_id']}")
+
+    for eid, recipients in offside_recipients.items():
+        offside = by_id[eid]
+        if offside["player_id"] is None:
+            if len(recipients) == 1:
+                offside["credits"]["offsides"] = next(iter(recipients))
+            else:
+                offside["recipient_conflict"] = True
 
 
 def _coverage(events, teams):
@@ -151,6 +178,10 @@ def _coverage(events, teams):
         last = period
         kind = event["type"]["name"]
         if kind in ("Half Start", "Half End"):
+            flags = event.get("half_start" if kind == "Half Start" else "half_end", {})
+            incomplete = ("late_video_start", "early_video_end", "match_suspended")
+            if not isinstance(flags, dict) or any(flags.get(k, False) is not False for k in incomplete):
+                return "partial"
             markers[period, _id(event.get("team"))].append(kind)
     expected_periods = (1, 2, 3, 4) if last > 2 else (1, 2)
     for period in expected_periods:
@@ -229,7 +260,7 @@ def analyze_events(result: MatchResult, events) -> dict:
             raise MatchDataError(f"Football event at index {index}: {exc}") from exc
 
     _linked_evidence(rows)
-    coverage = _coverage(events, names)
+    coverage = _coverage([e for e in events if e["period"] != SHOOTOUT_PERIOD], names)
     return dict(events_schema_version="1.0.0", provider="StatsBomb Open Data",
                 synthetic=synthetic, competition_id=result.competition_id,
                 competition=result.competition, season_id=result.season_id, season=result.season,

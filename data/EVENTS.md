@@ -29,7 +29,9 @@ pairs local files by match ID. The event stream alone cannot prove that pairing.
   to reproduce the team count. Staff sanctions are separate.
 - Periods 1–4 qualify. Shootouts are excluded. A `bounded` snapshot has consecutive
   indexes starting at one, ordered periods and a start and end marker for each
-  team in each expected half. Zero then means no qualifying record in the file.
+  team in each expected half. Late video starts, early video ends and suspended
+  matches force partial coverage. Excluded shootout rows have no bearing on
+  coverage. In a bounded stream, zero means no qualifying record in the file.
   These checks cannot prove all actions were collected or all identities resolved.
   For `partial` snapshots, positive values are observed lower bounds and absent
   counts are null. An empty stream is `unavailable`. The original shot/pass demo
@@ -40,12 +42,12 @@ pairs local files by match ID. The event stream alone cannot prove that pairing.
 
 | Metric | Evidence |
 | --- | --- |
-| Cards and dismissals | Read card names from Foul Committed and Bad Behaviour. Yellow Card, Second Yellow and Red Card have distinct buckets. Each second yellow or straight red contributes one dismissal. Never infer a dismissal from two ordinary yellows. Unrecognized card values enter `unknown_cards`. Identical linked foul and misconduct cards for the same identified player count once. Explicit manager or staff data is separate when supplied. Missing player identity alone cannot establish a staff sanction. |
+| Cards and dismissals | Read card names from Foul Committed and Bad Behaviour. Yellow Card, Second Yellow and Red Card have distinct buckets. Each second yellow or straight red contributes one dismissal. Never infer a dismissal from two ordinary yellows. Unrecognized card values enter `unknown_cards`. Identical known cards linked across foul and misconduct records count once for the same identified player or staff member. Conflicting linked second-yellow and straight-red descriptions for one identified recipient raise a data error. Explicit manager or staff data is separate when supplied. Missing player identity alone cannot establish a staff sanction. |
 | Tackles | Only Duel of type Tackle qualifies. Won, Success In Play and Success Out are successful. Lost In Play and Lost Out are losses. Missing or unfamiliar outcomes stay unknown. These three counts partition attempts. |
-| Other defensive actions | Count Interception events as attempts, clearances, pressures and blocks without an offensive flag set to true. Count Ball Recovery attempts and their flagged failures separately. No combined defensive score is computed. |
-| Set pieces | Count passes typed Corner, Free Kick, Throw-in, Goal Kick or Kick Off, and direct shots typed Corner, Free Kick or Penalty. A later action in the same play pattern adds no restart. `corners_awarded` is always null because this feed does not establish the award count. |
+| Other defensive actions | Count standalone Interception events as attempts. Report passes typed Interception separately as `interception_passes`. Count clearances, pressures and blocks without an offensive flag set to true. Count Ball Recovery attempts and their flagged failures separately. No combined defensive score is computed. |
+| Set pieces | Count passes typed Corner, Free Kick, Throw-in, Goal Kick or Kick Off, and direct shots typed Corner, Free Kick, Kick Off or Penalty. A later action in the same play pattern adds no restart. `corners_awarded` is always null because this feed does not establish the award count. |
 | Fouls | Count Foul Committed and Foul Won separately. Use committed records for infringements. The two perspectives need not have equal coverage. |
-| Offsides | Count Offside and Pass Offside. Credit the pass recipient where known. For a linked pair on the same team in the same period prefer the explicit Offside. Retain the passer as the pass actor. |
+| Offsides | Count Offside and Pass Offside. Credit the pass recipient where known. For a linked pair on the same team in the same period prefer the explicit Offside. Retain the passer and original `recipient_id`. Flag conflicting known identities with `recipient_conflict`. If the explicit actor is missing, only a single distinct known recipient across linked passes can receive credit. Reject a pass linked to multiple explicit offsides. |
 | Substitutions | One Substitution credits `substitutions` to the player leaving and `substitutes_on` to the replacement. Either ID may be missing. Use the former for the number of changes. |
 
 Run `python verify_release.py` with the five [pinned fixtures](SOURCE.md#optional-five-match-verification)

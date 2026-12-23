@@ -17,6 +17,20 @@ Metrica's anonymous sample is reserved for technical tests only. Prioritize
 for real-match demos. The V2 CLI remains a general local file reader. Its ability
 to parse a custom file does not establish that the match qualifies.
 
+## Product goal · match footage to tactical video
+
+A user should be able to choose a permitted match video, see which sections
+can be analyzed, review a synchronized overhead tactical replay and export a
+video. Keep processing local by default. The permanent competition scope
+applies to footage as well as tracking. A file chooser or upload alone
+does not verify the competition, season or permission to use a recording.
+
+Start with a continuous wide shot. A broadcast may contain cuts, close-ups,
+replays and players outside the frame. Show unavailable intervals and partial
+lineups. Keep estimated positions and uncertain identities visibly distinct
+from observations. Never fill unseen players from event data. The
+[video milestones](ROADMAP.md#footage-to-tactical-video) describe future work.
+
 ## Current scope
 
 The standalone Python engine supports local event analysis, comparable match reports, spatial shot and pass maps, cumulative xG and directed player networks. [Release verification](RELEASE.md) describes how to reproduce the checks. The [roadmap](ROADMAP.md) records the individual batches.
