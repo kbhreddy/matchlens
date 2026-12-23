@@ -6,6 +6,7 @@ from pathlib import Path
 
 from database import DatabaseError, connect, current_version, migrate, transaction
 from database.migrate import SCHEMA_VERSION
+from database.queries import APPEARANCES
 
 
 class MigrationTests(unittest.TestCase):
@@ -51,6 +52,17 @@ class MigrationTests(unittest.TestCase):
             conn.execute("INSERT INTO schema_migrations VALUES (999, 'future', 'x', 'now')")
             with self.assertRaisesRegex(DatabaseError, "newer"):
                 migrate(conn)
+
+    def test_per_person_lookups_use_indexes(self):
+        with closing(connect(self.path)) as conn:
+            migrate(conn)
+            for column in ("team_id", "player_id"):
+                plan = [row["detail"] for row in conn.execute(
+                    f"EXPLAIN QUERY PLAN SELECT match_id FROM {APPEARANCES} "
+                    f"WHERE {column} = 1")]
+                scans = [step for step in plan
+                         if step.startswith("SCAN ") and "appearance" not in step]
+                self.assertEqual(scans, [], (column, plan))
 
     def test_transaction_rolls_back_on_error(self):
         with closing(connect(self.path)) as conn:

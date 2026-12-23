@@ -23,7 +23,7 @@ US = 1_000_000
 def _inside(root: Path, location: str) -> Path:
     """Resolve a stored relative location without leaving its root."""
     relative = Path(location)
-    if relative.is_absolute() or ".." in relative.parts:
+    if "\x00" in location or relative.is_absolute() or ".." in relative.parts:
         raise TrackingError("Stored tracking location is not a plain relative path")
     root = root.resolve()
     target = (root / relative).resolve()
@@ -74,10 +74,7 @@ def replay_window(settings: Settings, rows: list[dict], period: int | None, star
         clip, events = load(settings, row["location"], row["checksum"], row["period"], start,
                             seconds)
         replay = replay_payload(clip)
-    except ApiError:
-        raise
-    except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError,
-            SyntaxError) as exc:  # TrackingError is a ValueError, XML errors a SyntaxError
+    except (TrackingError, OSError) as exc:  # missing, changed or unreadable files
         log.warning("Tracking unavailable (%s)", type(exc).__name__)
         raise ApiError(503, "tracking_unavailable",
                        "Tracking files for this match are not available.") from exc

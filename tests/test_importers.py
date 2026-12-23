@@ -19,6 +19,7 @@ from database.importers import (
     import_statsbomb_match,
     import_synthetic_tracking,
 )
+from database.migrate import SCHEMA_VERSION
 from football_events import METRICS, analyze_events
 from loader import load_match_with_events
 from tracking import idsse
@@ -455,7 +456,7 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual((before["matches"], before["tracking_sequences"]), (2, 1))
         status = self.run_cli("--db", str(self.db), "status")
         self.assertEqual(status.returncode, 0, status.stderr)
-        self.assertIn("schema version: 1", status.stdout)
+        self.assertIn(f"schema version: {SCHEMA_VERSION}", status.stdout)
         self.assertIn("matches: 2", status.stdout)
 
     def test_init_and_expected_errors(self):

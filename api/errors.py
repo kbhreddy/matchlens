@@ -18,6 +18,12 @@ from database import DatabaseError
 
 log = logging.getLogger("matchlens.api")
 
+# SQLite result codes that mean "the file cannot be used now". Anything else,
+# such as bad SQL, is a defect and must not look like a setup problem.
+UNAVAILABLE = {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_READONLY,
+               sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_FULL,
+               sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_PROTOCOL, sqlite3.SQLITE_NOTADB}
+
 LOCAL_HOST = re.compile(r"(localhost|127\.0\.0\.1)(:[0-9]{1,5})?", re.IGNORECASE)
 
 
@@ -87,7 +93,13 @@ def install(app: FastAPI) -> None:
                          "The database is not available. Initialize and import it first.")
 
     app.add_exception_handler(DatabaseError, unavailable)
-    app.add_exception_handler(sqlite3.Error, unavailable)
+
+    @app.exception_handler(sqlite3.Error)
+    def sqlite_error(request: Request, exc: sqlite3.Error):
+        # Extended codes keep the primary code in the low byte.
+        if getattr(exc, "sqlite_errorcode", 0) & 0xFF in UNAVAILABLE:
+            return unavailable(request, exc)
+        raise exc  # the generic handler answers 500 and the server logs it
 
     @app.exception_handler(Exception)
     def unexpected(request: Request, exc: Exception):

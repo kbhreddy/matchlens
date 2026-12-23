@@ -85,6 +85,8 @@ class ReconciliationTests(unittest.TestCase):
             self.assertEqual(side["staff_sanctions"], events_team["staff_sanctions"])
 
             served = {p["source_ref"]: p for p in side["players"]}
+            # No one missing and no one extra.
+            self.assertEqual(set(served), {str(p["player_id"]) for p in events_team["players"]})
             for player in events_team["players"]:
                 counts = dict(served[str(player["player_id"])]["counts"])
                 counts.pop("corners_awarded", None)
@@ -105,8 +107,11 @@ class ReconciliationTests(unittest.TestCase):
     def passes(self, served, expected, recorded):
         keys = ("attempts", "completed", "incomplete", "unknown")
         self.assertEqual([served[k] for k in keys], [recorded(expected[k]) for k in keys])
-        if served["accuracy"] is not None:
+        both_known = None not in (served["completed"], served["incomplete"])
+        if both_known and expected["accuracy"] is not None:
             self.assertTrue(isclose(served["accuracy"], expected["accuracy"], rel_tol=1e-12))
+        else:
+            self.assertIsNone(served["accuracy"])
 
     def test_synthetic_demos(self):
         client = self.serve(DEMOS)

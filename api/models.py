@@ -188,8 +188,10 @@ class TeamStats(StatLine):
     name: str
     side: Side
     official_goals: int | None
-    unattributed: dict[str, int] = Field(description="Recorded without a player.")
-    staff_sanctions: dict[str, int] = Field(description="Excluded from team and player counts.")
+    unattributed: dict[str, int] | None = Field(
+        description="Recorded without a player. Null when events are unknown.")
+    staff_sanctions: dict[str, int] | None = Field(
+        description="Excluded from team and player counts. Null when events are unknown.")
     players: list[PlayerStats]
 
 

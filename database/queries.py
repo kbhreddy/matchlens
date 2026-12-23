@@ -320,6 +320,8 @@ def _line(shots, passes, credits, report) -> dict[str, Any]:
     unknown = sum(row["completed"] is None for row in passes)
     denominator = len(passes) - unknown
     counted = Counter(row["metric"] for row in credits if not row["is_staff"])
+    # A ratio implies both sides of the split, so both must be known.
+    split_known = None not in (report(completed), report(denominator - completed))
     return dict(
         shots=report(len(shots)),
         shot_goals=report(sum(shot["outcome"] == "Goal" for shot in shots)),
@@ -330,8 +332,7 @@ def _line(shots, passes, credits, report) -> dict[str, Any]:
         passes=dict(
             attempts=report(len(passes)), completed=report(completed),
             incomplete=report(denominator - completed), unknown=report(unknown),
-            accuracy=(completed / denominator
-                      if denominator and report(completed) is not None else None)),
+            accuracy=completed / denominator if denominator and split_known else None),
         assists=report(sum(row["goal_assist"] == 1 for row in passes)),
         counts={metric: report(counted[metric]) for metric in METRICS},
     )
@@ -395,8 +396,10 @@ def stats(conn, match_id):
             official_goals=row[f"{side}_score"], **line,
             unattributed=dict(Counter(
                 c["metric"] for c in own_credits
-                if not c["is_staff"] and c["player_id"] is None)),
-            staff_sanctions=dict(Counter(c["metric"] for c in own_credits if c["is_staff"])),
+                if not c["is_staff"] and c["player_id"] is None))
+            if coverage in RECORDED else None,
+            staff_sanctions=dict(Counter(c["metric"] for c in own_credits if c["is_staff"]))
+            if coverage in RECORDED else None,
             players=players))
     return dict(_identity(row), event_coverage=coverage,
                 warnings=_warnings(row, coverage, shots), teams=teams)

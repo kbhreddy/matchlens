@@ -3,6 +3,7 @@
 import importlib.util
 import logging
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -344,6 +345,14 @@ class StatsTests(ApiCase):
         self.assertEqual([p["player_id"] for p in alpha["players"]], [self.ids["a1"]])
         self.assert_all_null(alpha["players"][0])
 
+    def test_accuracy_needs_both_completed_and_incomplete(self):
+        # Partial coverage cannot claim 100% while the incomplete count is unknown.
+        self.sql("UPDATE passes SET completed = 1, outcome = NULL WHERE event_id IN "
+                 "(SELECT id FROM events WHERE match_id = ?)", self.ids["partial"])
+        passes = self.stats("partial")["teams"][0]["passes"]
+        self.assertEqual((passes["completed"], passes["incomplete"], passes["accuracy"]),
+                         (1, None, None))
+
     def assert_all_null(self, row):
         for key in ("shots", "shot_goals", "xg", "missing_xg", "shots_on_target",
                     "unknown_shot_outcomes", "assists"):
@@ -359,7 +368,7 @@ class StatsTests(ApiCase):
                 for team in body["teams"]:
                     self.assert_all_null(team)
                     self.assertEqual((team["unattributed"], team["staff_sanctions"],
-                                      team["players"]), ({}, {}, []))
+                                      team["players"]), (None, None, []))
         self.assertIsNone(self.stats("unavailable")["teams"][0]["official_goals"])
 
     def test_rows_are_never_reported_for_unavailable_coverage(self):
@@ -367,7 +376,7 @@ class StatsTests(ApiCase):
                  self.ids["bounded"])
         for team in self.stats("bounded")["teams"]:
             self.assert_all_null(team)
-            self.assertEqual((team["unattributed"], team["staff_sanctions"]), ({}, {}))
+            self.assertEqual((team["unattributed"], team["staff_sanctions"]), (None, None))
 
     def test_warnings(self):
         score = ("Note: shot goals (1-0) differ from the official final score (2-1). "
@@ -671,6 +680,21 @@ class ServiceTests(ApiCase):
         # A value the response model refuses must not be echoed either.
         with mock.patch("database.queries.competitions", return_value={"items": secret}):
             self.error("/competitions", 500, "internal_error")
+
+    def test_a_query_bug_is_not_reported_as_a_missing_database(self):
+        def broken(conn, **_):
+            conn.execute("SELECT no_such_column FROM matches")
+
+        with mock.patch("database.queries.competitions", broken):
+            self.error("/competitions", 500, "internal_error")
+        busy = sqlite3.OperationalError("database is locked")
+        busy.sqlite_errorcode = sqlite3.SQLITE_BUSY
+        with mock.patch("database.queries.competitions", side_effect=busy):
+            self.error("/competitions", 503, "database_unavailable")
+
+    def test_a_replay_bug_is_not_reported_as_missing_files(self):
+        with mock.patch("api.tracking.replay_payload", side_effect=KeyError("frames")):
+            self.error(f"/matches/{self.ids['demo_match']}/tracking", 500, "internal_error")
 
     def test_only_local_hosts_are_served(self):
         for host in ("127.0.0.1", "localhost:8000", "LOCALHOST"):
