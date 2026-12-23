@@ -6,7 +6,7 @@ Python 3.13 · Standalone command-line application and Python library
 
 MatchLens reads local StatsBomb Open Data files, calculates shot and passing metrics, compares fixtures, and generates optional static reports. No server or API key is required.
 
-**Competition scope.** MatchLens covers Premier League, La Liga, Bundesliga, Serie A and Ligue 1 matches. The current real event sample covers the Premier League. Bundesliga tracking is the first priority for real-match replay. See the [selection rules](PROJECT_PLAN.md#permanent-competition-scope) and [tracking plan](data/TRACKING.md#bundesliga-demo-priority).
+**Competition scope.** MatchLens covers Premier League, La Liga, Bundesliga, Serie A and Ligue 1 matches. The current real event sample covers the Premier League. Tactical Studio supports a Bundesliga replay of Köln vs Bayern München. See the [selection rules](PROJECT_PLAN.md#permanent-competition-scope) and [tracking plan](data/TRACKING.md#bundesliga-demo-priority).
 
 - [Verify the release](RELEASE.md) or [review the architecture](PROJECT_PLAN.md).
 - Inspect synthetic [match](examples/match-v1.json), [batch](examples/batch-v1.json), [timeline](examples/timeline-v1.json) and [passing](examples/passing-v1.json) outputs without downloading match data.
@@ -30,6 +30,24 @@ independent of either graphics package.
 The resizable window opens paused at frame 0 of the fictional
 [tracking demo](data/TRACKING.md). Press **Space** or click **Play** to start.
 To open at a particular sample, run `python -m studio --frame 200` (indices 0–374).
+
+### Bundesliga replay
+
+After the [one-time local download](data/TRACKING.md#koln-bayern-setup), open
+1. FC Köln vs FC Bayern München from 27 May 2023.
+
+```sh
+python -m studio --match koln-bayern
+python -m studio --match koln-bayern --half 2 --start 990 --seconds 30
+```
+
+The first command starts at kickoff. The second starts 16:30 into the
+second half. Select Bayern #25 Thomas Müller and play through his substitution.
+The full card shows the shirt number and DFL position code. Hover for the
+player's name and club. Studio uses the supplied 25 Hz samples directly.
+Each clip lasts up to five minutes within one half. The default is 60 seconds.
+
+### Fictional demo
 
 ![Synthetic replay in MatchLens Tactical Studio](examples/tracking/studio.png)
 
@@ -64,7 +82,7 @@ outside to restore the prior playback state.
 Select a player to see the sample coordinates. **Fan** simplifies the timing
 and coverage display and hides marker labels by default. Use L to toggle them
 when there is room. A silhouette and dashes stand in for unavailable player
-details. The team colours come from the fictional clubs in `studio/teams.py`.
+details. The demo uses fictional colours. Bundesliga colours come from match metadata.
 The surround follows each team's side at the start of the period.
 
 During playback the **Interpolation on** badge indicates that the Studio
@@ -85,7 +103,7 @@ The Tactical dock reports sample time, frame ID and coverage. Frame 200
 has a missing player and frame 304 has a missing ball. Missing markers are
 omitted. IDs hide at small scales. Pitch markings follow
 [IFAB Law 1](https://www.theifab.com/laws/latest/the-field-of-play/).
-The 2 m goal depth is illustrative. Bundesliga loading is pending.
+The 2 m goal depth is illustrative. Frame examples above refer to the fictional demo.
 
 ## Try a match in under a minute
 

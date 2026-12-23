@@ -4,7 +4,7 @@ from math import isfinite
 from sys import float_info
 from typing import get_args
 
-from .models import (BallObservation, PitchDimensions, PlayerObservation, Status,
+from .models import (BallObservation, PitchDimensions, PlayerObservation, PlayerProfile, Status,
                      TrackingError, TrackingFrame, TrackingSequence)
 
 STATUSES = get_args(Status)
@@ -53,6 +53,12 @@ def validate_sequence(sequence: TrackingSequence) -> None:
     require(isinstance(teams, tuple) and all(map(_text, teams)) and len(set(teams)) == len(teams),
             "Invalid or duplicate team IDs")
     require(isinstance(sequence.frames, tuple) and sequence.frames, "Expected at least one frame")
+    roster = {}
+    for profile in sequence.profiles:
+        require(isinstance(profile, PlayerProfile) and profile.team_id in teams
+                and all(map(_text, (profile.player_id, profile.name, profile.short_name, profile.shirt)))
+                and profile.player_id not in roster, "Invalid or duplicate player profile")
+        roster[profile.player_id] = profile.team_id
     previous = None
     player_teams = {}
     known_teams, known_players = {}, {}
@@ -88,6 +94,8 @@ def validate_sequence(sequence: TrackingSequence) -> None:
                     require(_text(obs.player_id) and obs.player_id not in players and
                             known_players.setdefault(track, obs.player_id) == obs.player_id,
                             f"Duplicate or inconsistent player for {track}")
+                    if obs.player_id in roster:
+                        require(roster[obs.player_id] == obs.team_id, "Profile team mismatch")
                     players.add(obs.player_id)
                 player = known_players.get(track)
                 team = known_teams.get(track)

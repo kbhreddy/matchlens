@@ -1,5 +1,23 @@
 # MatchLens V2.5 development handoff
 
+## Batch 4C complete — Bundesliga replay
+
+Run `.venv/bin/python -m studio --match koln-bayern` from the project root.
+The [DFL/IDSSE setup](data/TRACKING.md#koln-bayern-setup) is already installed
+locally. Keep XML and real-match screenshots out of Git. The public default
+remains the fictional demo. Metrica stays test-only.
+
+Try `--half 2 --start 990 --seconds 30` with the match command to inspect
+the #25 to #22 change. Selection stays with the original person. A replacement
+starts a separate trail. Studio displays half-relative time and DFL frame IDs.
+The adapter reads bounded clips of up to five minutes from the pinned release.
+Only synthetic playback interpolates. Player cards use provider names, numbers
+and role codes. No player photos or inferred live roles.
+
+Verified all 145,967 frames in bounded windows and checked macOS Retina
+selection, play, pause, Fan mode and off-screen layouts. See
+`tests/test_idsse.py` for portable and optional local checks.
+
 ## Batch 4B complete — desktop redesign
 
 The [design brief](docs/CLAUDE-UI-BRIEF.md) has been implemented and reviewed.
@@ -11,7 +29,7 @@ The Studio uses pygame-ce's high-DPI window, cached tinted panels and system
 fonts. Layout converts mouse points to device pixels. Tracking records and
 the playback engine remain unchanged. Read the [display interpolation rules](data/TRACKING.md#playback-timing)
 before adapting the renderer to a new source. Only synthetic samples are
-eligible for smoothing. Confirmed real player profiles are still unavailable.
+eligible for smoothing. Batch 4C adds verified profiles for one fixture.
 
 Verified on macOS with native Retina playback and compact resizing. Run
 `.venv/bin/python -m unittest discover -s tests` for regressions. Windows
@@ -70,10 +88,9 @@ to every future batch. Use synthetic data for the initial renderer. Metrica
 is test-only, including local use. For the first real demo, prioritize
 [Bundesliga tracking](data/TRACKING.md#bundesliga-demo-priority) from Köln
 versus Bayern. Verify the DFL metadata and position file belong to the same
-match before rendering. The IDSSE adapter is still pending.
+match before rendering. The pinned adapter is in tracking/idsse.py.
 
 ## Next milestone
 
 Batch 5 covers profiling, regression checks, demo preparation and release
-readiness. Resolve the Bundesliga adapter milestone before claiming real
-tracking playback. Use the fictional demo for public examples.
+readiness. Profile real clip loading and playback at multiple window sizes. Use the fictional demo for public examples.

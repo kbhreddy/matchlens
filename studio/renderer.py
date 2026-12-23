@@ -9,12 +9,13 @@ from math import cos, dist, pi, sin
 
 import pygame as pg
 
+from tracking import idsse
 from tracking.models import TrackingFrame, TrackingSequence
 from tracking.trails import observation, trail
 from .controls import Layout
 from .gaps import BALL, Coverage
 from .motion import shown
-from .teams import kits, label_color, needs_outline, ring_color, sides
+from .teams import Kit, kits, label_color, needs_outline, ring_color, sides
 from .pitch import GOAL_AREA, GOAL_DEPTH, GOAL_WIDTH, PENALTY_AREA, PENALTY_SPOT, RADIUS, Projection, markings
 from .theme import (AMBER, EASE_OUT, FAINT, GRASS, HAIRLINE, INK, LINE, MINT, NIGHT,
                     NIGHT_TOP, PAPER, SECOND, STRIPE, TEAMS, TEXT, blit_disc, blurred, font,
@@ -182,12 +183,16 @@ def clock(us, tenths=False):
 
 class Renderer:
     def __init__(self, sequence: TrackingSequence, scale=1.0, colors=None):
-        if sequence.source != "synthetic" or len(sequence.teams) != 2:
-            raise ValueError("Studio currently supports only two-team synthetic demos")
+        self.bundesliga = sequence.source == idsse.SOURCE and sequence.match_id == idsse.MATCH
+        if len(sequence.teams) != 2 or (sequence.source != "synthetic" and not self.bundesliga):
+            raise ValueError("Choose the synthetic demo or the verified Bundesliga fixture")
         self.sequence = sequence
+        self.profiles = {p.player_id: p for p in sequence.profiles}
+        if colors is None:
+            colors = {k.team_id: Kit(k.primary, k.secondary) for k in sequence.kits}
         self.kits = kits(sequence.teams, colors)   # team -> Kit(primary, secondary)
         self.sides = sides(sequence)               # period -> (left team, right team)
-        self.coverage = Coverage(sequence.frames)  # where tracks and the ball are missing
+        self.coverage = Coverage(sequence.frames, active_only=self.bundesliga)  # where tracks and the ball are missing
         self._index_of = {id(f): i for i, f in enumerate(sequence.frames)}
         self.scale = scale       # device pixels per point (2 on Retina)
         self.background = None   # field surface sized to Layout.bounds
@@ -198,7 +203,7 @@ class Renderer:
     def coverage_for(self, frames):
         """Coverage of the frames on screen (the playback's, or the renderer's own)."""
         if self.coverage.frames is not frames:
-            self.coverage = Coverage(frames)
+            self.coverage = Coverage(frames, active_only=self.bundesliga)
             self._index_of = {id(f): i for i, f in enumerate(frames)}
         return self.coverage
 
@@ -319,7 +324,10 @@ class Renderer:
                 pg.draw.aacircle(screen, INK, (x, y), radius + u(6), u(2))
             elif player.track_id == hover:
                 pg.draw.aacircle(screen, (255, 255, 255), (x, y), radius + u(5), u(2))
-            label = player.track_id if labels and radius >= label_min else ""
+            profile = self.profiles.get(player.player_id)
+            label = profile.shirt if profile else player.track_id
+            if not labels or radius < label_min:
+                label = ""
             if label and ball_point and dist(point, ball_point) < radius * 1.65:
                 text(screen, label, (x, y - radius - u(10)), max(u(10), radius - u(2)),
                      INK, True, "center", alpha)
@@ -454,7 +462,9 @@ class Renderer:
             return
         x, y = view.project(disp.players[track])
         team = player.team_id or "Unknown team"
-        label = f"{track}   {team}"
+        profile = self.profiles.get(player.player_id)
+        name = f"#{profile.shirt} {profile.name}" if profile else track
+        label = f"{name}   {team}"
         size = u(12 if layout.compact else 13)
         box = pg.Rect(0, 0, width(label, size) + u(24), size + u(14))
         box.midbottom = round(x), round(y) - radius - u(8)
@@ -472,7 +482,8 @@ class Renderer:
         pg.draw.aacircle(screen, MINT, (pad + u(9), hy), u(3))
         end = text(screen, "MatchLens", (pad + u(26), hy), u(15 if c else 18), TEXT, True).right
         if not c and w >= u(1000):
-            text(screen, "Tactical Studio", (end + u(12), hy), u(15), SECOND)
+            title = "Köln vs Bayern München" if self.bundesliga else "Tactical Studio"
+            text(screen, title, (end + u(12), hy), u(15), SECOND)
         hover = controls.hover if controls else None
         press = controls.pressed if controls else None
         mode = controls.mode if controls else "tactical"
@@ -494,7 +505,9 @@ class Renderer:
         tag = layout.synthetic
         rounded(screen, tag, rgba(MINT, 26), tag.height // 2)
         rounded(screen, tag, rgba(MINT, 110), tag.height // 2, max(1, u(1)))
-        if controls and controls.playback.playing:
+        if self.bundesliga:
+            text(screen, "Bundesliga", tag.center, u(12 if c else 13), MINT, anchor="center")
+        elif controls and controls.playback.playing:
             for label, offset in (("Synthetic demo", -6), ("Interpolation on", 6)):
                 text(screen, label, (tag.centerx, tag.centery + u(offset)),
                      u(10 if c else 11), MINT, anchor="center")
@@ -505,7 +518,7 @@ class Renderer:
 
     def _team_dot(self, screen, team, center, radius):
         kit = self.kits[team]
-        pg.draw.aacircle(screen, kit.secondary, center, radius)
+        pg.draw.aacircle(screen, ring_color(kit), center, radius)
         pg.draw.aacircle(screen, kit.primary, center, max(1, radius - max(1, u(2))))
 
     def _card(self, screen, layout, controls, frame, gap, mode, colors, side):
@@ -554,12 +567,19 @@ class Renderer:
 
         player = observation(frame, selected)
         team = player.team_id if player and player.team_id else "Unknown team"
-        tint = colors.get(player.team_id if player else None, MUTED)
+        profile = self.profiles.get(selected)
+        if profile:
+            team = profile.team_id
+        tint = colors.get(team, MUTED)
         located = bool(player and player.position is not None and not gap)
         if gap:
             status, status_color = "Recording gap", AMBER
+        elif profile and not player:
+            status, status_color = "Off pitch", SECOND
         elif not located:
             status, status_color = ("Missing", AMBER) if mode == "tactical" else ("Not tracked now", AMBER)
+        elif profile:
+            status, status_color = "Tracked", TEXT
         elif mode == "tactical":
             status, status_color = player.status.capitalize(), TEXT
         else:
@@ -583,8 +603,11 @@ class Renderer:
                 pg.draw.aacircle(screen, tint, (card.left + u(16), y), u(7))
             right = tb.left - u(10)
             screen.set_clip((card.left, card.top, right - card.left, card.height))
-            end = text(screen, selected, (card.left + u(30), y), u(13), TEXT, True).right
-            end = text(screen, team, (end + u(8), y), u(12), SECOND).right
+            title = f"#{profile.shirt} {profile.short_name}" if profile else selected
+            end = text(screen, title, (card.left + u(30), y), u(13), TEXT, True).right
+            limit = right if located else right - width(status, u(12)) - u(8)
+            if end + u(8) + width(team, u(12)) <= limit:
+                end = text(screen, team, (end + u(8), y), u(12), SECOND).right
             if located and mode == "tactical":
                 x_m, y_m = player.position
                 value = f"X {x_m:.1f}   Y {y_m:.1f} m"
@@ -599,7 +622,12 @@ class Renderer:
         silhouette(screen, (x + u(46), top + u(44)), u(26), tint)
         left = x + u(84)
         screen.set_clip((left, top, tb.left - u(10) - left, u(44)))
-        text(screen, f"Track {selected}", (left, top + u(30)), u(19), TEXT, True)
+        title = profile.name if profile else f"Track {selected}"
+        room = tb.left - u(10) - left
+        if profile and width(title, u(15), True) > room:
+            title = profile.short_name
+        size = next((u(n) for n in range(19, 11, -1) if width(title, u(n), True) <= room), u(12))
+        text(screen, title, (left, top + u(30)), size, TEXT, True)
         screen.set_clip((left, top + u(44), card.right - u(20) - left, u(44)))
         if player and player.team_id in self.kits:
             self._team_dot(screen, player.team_id, (left + u(5), top + u(55)), u(5))
@@ -609,7 +637,9 @@ class Renderer:
         identity = (f"Player ID {player.player_id}, name not supplied"
                     if player and player.player_id else "Name and match stats not supplied")
         identity_color = FAINT
-        if not located and not gap:
+        if profile:
+            identity = f"{profile.name}  ·  DFL" if title != profile.name else "DFL / IDSSE  ·  2022/23"
+        if not located and not gap and (player or not profile):
             # Recorded times only: when this track was last seen and when it returns.
             last, back = self.coverage.last_and_next(selected, self.coverage_index(frame))
             parts = []
@@ -624,6 +654,8 @@ class Renderer:
         hairline(screen, (x + u(20), top + u(96)), (card.right - u(20), top + u(96)))
 
         facts = [("Shirt", "—", FAINT), ("Position", "—", FAINT)]
+        if profile:
+            facts = [("Shirt", profile.shirt, TEXT), ("DFL role", profile.position_code or "—", TEXT)]
         if mode == "tactical":
             if located:
                 x_m, y_m = player.position
@@ -635,7 +667,8 @@ class Renderer:
         for i, (label, value, color) in enumerate(facts):
             cx = round(x + u(20) + i * col)
             text(screen, label, (cx, top + u(114)), u(12), FAINT)
-            tabular(screen, value, (cx, top + u(134)), u(15), color)
+            size = u(13) if self.bundesliga and col < u(70) else u(15)
+            tabular(screen, value, (cx, top + u(134)), size, color)
 
     def _transport(self, screen, layout, playback, controls, frame, gap, visible, ball, mode):
         c = layout.compact
@@ -668,7 +701,7 @@ class Renderer:
             short = (stamp[0], small, TEXT, 0)
             variants = [[stamp, frame_no], [short, frame_no],
                         [short, (f"#{frame.frame_id}", small, SECOND, space)]]
-            if playback is not None and frame.timestamp_us == playback.times[playback.index]:
+            if not self.bundesliga and playback is not None and frame.timestamp_us == playback.times[playback.index]:
                 variants.insert(0, [stamp, (f" / {clock(playback.duration_us)}", small, FAINT, 0), frame_no])
         else:
             stamp = (clock(frame.timestamp_us, True), size, TEXT, 0)

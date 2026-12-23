@@ -25,15 +25,17 @@ class Run:
     end: int              # last missing sample index (inclusive)
 
 
-def _missing(frame, subject):
+def _missing(frame, subject, active_only):
     if subject == BALL:
         return frame.ball.position is None
     player = next((p for p in frame.players if p.track_id == subject), None)
-    return player is None or player.position is None
+    return not active_only if player is None else player.position is None
 
 
 class Coverage:
-    def __init__(self, frames):
+    def __init__(self, frames, *, active_only=False):
+        # In active lineups a substituted player has no slot. Only explicit
+        # missing positions in that lineup indicate a coverage gap.
         self.frames = frames
         subjects = {}
         for frame in frames:
@@ -49,7 +51,7 @@ class Coverage:
                 if boundary:
                     runs.append(Run(subject, team, start, i - 1))
                     start = None
-                if _missing(frame, subject):
+                if _missing(frame, subject, active_only):
                     if start is None:
                         start = i
                 elif start is not None:

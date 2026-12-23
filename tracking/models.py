@@ -46,6 +46,23 @@ class TrackingFrame:
 
 
 @dataclass(frozen=True, slots=True)
+class PlayerProfile:
+    player_id: str
+    team_id: str
+    name: str
+    short_name: str
+    shirt: str
+    position_code: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class TeamKit:
+    team_id: str
+    primary: str
+    secondary: str
+
+
+@dataclass(frozen=True, slots=True)
 class TrackingSequence:
     sequence_id: str
     source: str
@@ -55,3 +72,6 @@ class TrackingSequence:
     frames: tuple[TrackingFrame, ...]
     sample_rate_hz: float | None = None
     match_id: str | None = None
+    profiles: tuple[PlayerProfile, ...] = ()
+    kits: tuple[TeamKit, ...] = ()
+    period_start_utc: str | None = None

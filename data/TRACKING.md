@@ -1,6 +1,6 @@
 # MatchLens tracking data
 
-Batch 1 provides a Python 3.13 standard-library API. Run from the project root.
+MatchLens provides a Python 3.13 standard-library API. Run from the project root.
 
 ```python
 from tracking import load_synthetic
@@ -17,7 +17,7 @@ ball at 304–313. These gaps exercise display behavior.
 
 ## Tracking conventions
 
-Both loaders return a validated, immutable TrackingSequence. Call
+All loaders return a validated, immutable TrackingSequence. Call
 `validate_sequence(sequence)` for manually constructed records. Invalid
 data raises TrackingError. Screen projection belongs to the renderer.
 
@@ -34,7 +34,7 @@ data raises TrackingError. Screen projection belongs to the renderer.
 - Positions may be observed, estimated, interpolated, synthetic or of
   unknown provenance. Missing observations use status missing and no
   position. Zero is a valid coordinate. Confidence is optional in [0, 1].
-  Ball height, when available, is in metres. Neither loader fills gaps.
+  Ball height, when available, is in metres. Loaders preserve gaps.
 
 ## Playback timing
 
@@ -77,8 +77,7 @@ Player and ball values are [x, y] or null. Use separate adapters for measured da
 
 Apply the [Big Five selection rules](../PROJECT_PLAN.md#permanent-competition-scope).
 The first real tracking source is the [DFL/IDSSE dataset, version 1](https://doi.org/10.6084/m9.figshare.28196177.v1).
-Both verified fixtures are Bundesliga matchday 34, 2022/23. The position files
-are planned inputs. Batch 1 cannot load DFL XML yet.
+Both verified fixtures are Bundesliga matchday 34, 2022/23. Studio currently accepts only the first fixture.
 
 | Priority | Match | DFL match ID | Official files |
 | --- | --- | --- | --- |
@@ -91,6 +90,56 @@ five 2. Bundesliga fixtures. Keep raw XML under ignored data/raw/tracking/.
 Credit DFL and [Bassek et al. (2025)](https://doi.org/10.1038/s41597-025-04505-y),
 link [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and identify
 changes such as clipping and coordinate conversion when sharing derived work.
+
+### Koln Bayern setup
+
+Download the two original XML files once from Figshare (about 419 MB).
+Run from the project root. The files remain local and ignored by Git.
+
+```sh
+dir=data/raw/tracking/J03WMX
+mkdir -p "$dir"
+curl -fL https://ndownloader.figshare.com/files/51643475 -o "$dir/match.xml"
+curl -fL https://ndownloader.figshare.com/files/51643514 -o "$dir/positions.xml"
+python -m studio --match koln-bayern
+```
+
+The standalone API also works without graphics packages.
+
+```python
+from tracking import load_koln_bayern
+clip = load_koln_bayern("data/raw/tracking/J03WMX", half=2, start=990, seconds=30)
+print(clip.period_start_utc, clip.frames[0].frame_id, clip.frames[0].timestamp_us)
+```
+
+- The adapter pins both SHA-256 digests in `tracking/idsse.py` and checks
+  season, competition, match, pitch, roster and timestamp agreement. The
+  memory-mapped reader relies on this release's ordered XML and continuous
+  frame ranges. Edited XML and other fixtures are unsupported.
+- Choose `--half 1` or `--half 2`. Use whole seconds from that half's first
+  sample for `--start` (0–2828 or 0–3010 respectively). The clip includes
+  its start and excludes its end. `--seconds` accepts 1–300 and stops at
+  the last sample of the half. `--frame` indexes the loaded clip from zero.
+- DFL frame numbers N run from 10000 to 80707 and 100000 to 175258.
+  The displayed clock resets each half. Add each frame's `timestamp_us`
+  to `period_start_utc` to recover its XML timestamp T. All 145,967 aligned
+  samples have 40 ms intervals within their half.
+- DFL/IDSSE data adapted for display under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+  We clip in time and convert centre-origin metres to
+  `(52.5 + X, 34 - Y)` on the 105 × 68 m pitch. We retain out-of-play
+  coordinates and omit officials, ball height and provider motion metrics.
+  The source does not establish per-point measurement quality for Studio.
+  Positions use status `unknown`, with no confidence or smoothing. The UI
+  label Tracked means coordinates are present.
+- DFL PersonId identifies both the track and the roster entry. Team IDs
+  resolve to the unique club names used throughout Studio. The card uses
+  the supplied PlayingPosition code, independent of current location.
+  Substitutes have separate tracks. A player outside their active frame
+  range creates no gap warning. Missing coordinates within a slot remain
+  missing. Player pictures are unavailable.
+- Run `python -m unittest discover -s tests -p test_idsse.py`. Portable
+  tests use fabricated samples. Local integration checks run when the
+  position file is installed.
 
 ## Metrica Sports Sample Game 1 — testing only
 

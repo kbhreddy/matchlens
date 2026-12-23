@@ -1,20 +1,30 @@
-"""Launch the optional desktop viewer with the bundled fictional sequence."""
+"""Launch the optional desktop viewer for a synthetic or Bundesliga clip."""
 
 import argparse
 import os
 from pathlib import Path
 
-from tracking import load_synthetic, TrackingError
+from tracking import load_koln_bayern, load_synthetic, TrackingError
 
-DEMO = Path(__file__).resolve().parents[1] / "examples/tracking/demo.json"
+ROOT = Path(__file__).resolve().parents[1]
+DEMO = ROOT / "examples/tracking/demo.json"
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="python -m studio", description="MatchLens Tactical Studio | Synthetic demo")
+    parser = argparse.ArgumentParser(prog="python -m studio", description="MatchLens Tactical Studio")
     parser.add_argument("--frame", type=int, default=0, help="initial paused frame index (default 0)")
+    parser.add_argument("--match", choices=["koln-bayern"], help="open the local Bundesliga fixture")
+    parser.add_argument("--half", type=int, choices=[1, 2], help="match half (default 1)")
+    parser.add_argument("--start", type=int, help="seconds from the first sample of the half")
+    parser.add_argument("--seconds", type=int, help="clip length in seconds (1–300, default 60)")
     args = parser.parse_args(argv)
+    options = {key: value for key, value in vars(args).items()
+               if key in ("half", "start", "seconds") and value is not None}
+    if options and not args.match:
+        parser.error("--half, --start and --seconds require --match koln-bayern")
     try:
-        sequence = load_synthetic(DEMO)
+        sequence = (load_koln_bayern(ROOT / "data/raw/tracking/J03WMX", **options)
+                    if args.match else load_synthetic(DEMO))
     except TrackingError as exc:
         parser.error(str(exc))
     if not 0 <= args.frame < len(sequence.frames):
