@@ -1,5 +1,20 @@
 # MatchLens V2.5 development handoff
 
+## Session checkpoint · 2026-12-24
+
+Work is paused after Batch 5A. The last implementation and verification
+record ends at `076373f` on `codex/v2.5-tactical-studio`. The results and
+known limitations are below. No Batch 5B work has started.
+
+Resume from this branch with `$handshake` in Codex or `/handshake` in
+Claude Code. Check the current working tree before editing. After approval,
+start [Batch 5B](ROADMAP.md) with a responsive Liquid Glass match browser
+using the local FastAPI catalogue. Decide how Next.js will reach the local
+API while keeping private fixtures off public services.
+
+GitHub main was at `76890d1` at close. The development branch is local.
+Public synchronization awaits explicit approval and a full outgoing review.
+
 ## Batch completion workflow
 
 For every approved batch, run tests and request independent code review by

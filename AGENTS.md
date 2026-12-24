@@ -45,3 +45,9 @@ diff. Fix material findings, retest and record remaining limitations in
 HANDOFF.md. Inspect staged paths, privacy and Git identity before local
 commit. Open and verify the result on the development Mac. No public push,
 deployment, external review uploads or release without explicit approval.
+
+At each completed milestone and end-of-day stop, update HANDOFF.md with
+verified progress, open issues and the next approved scope. Commit reviewed
+changes locally, refresh Handshake with the final commit and report any
+GitHub sync pending. Before an approved push, check the remote and review
+the entire outgoing range for private data, secrets and author identities.
