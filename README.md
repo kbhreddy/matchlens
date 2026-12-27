@@ -477,3 +477,39 @@ playback or video processing. Track and team IDs can identify records.
 Do not publish payloads from private sources.
 
 See [shared contributor workflow](AGENTS.md) for checkpoint and review steps.
+
+## Match centre on the web
+
+Use Python 3.13 with the [local API](#local-database-and-api), Node 24+
+and npm. From the repository root, start the synthetic catalogue in one
+terminal. Use the existing local database if it already has fixtures.
+
+```sh
+python -m pip install -r requirements-api.txt
+python -m database import-demo
+python -m api
+```
+
+In a second terminal run the frontend.
+
+```sh
+cd web
+npm ci
+npm test
+npm run build
+npm start
+```
+
+Open [MatchLens](http://127.0.0.1:3000). Search by team or filter by
+competition and season. On a phone swipe the fixture list horizontally.
+The score is the final result. Tracking fixtures offer an opening preview
+of up to 15 seconds. Space activates a focused playback button. Use arrow
+keys on the slider to step by sample and Escape to exit expanded view.
+Stats and squads reflect provider coverage. Use the help button for sources.
+
+With both services running, run `npm run smoke` from web with Google Chrome
+installed and the synthetic demo imported. For development use `npm run dev`
+in place of `npm start`. Stop both servers with Ctrl+C in their terminals.
+Next.js and FastAPI bind to loopback. The same-origin read-only gateway
+does not require CORS. This local tool has no user authentication. Keep it
+off public networks and keep captured screens and real responses private.

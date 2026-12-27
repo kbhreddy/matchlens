@@ -27,3 +27,11 @@ data/local/
 *.db-*
 *.sqlite
 *.sqlite3
+
+# Next.js and local browser checks
+web/node_modules/
+web/.next/
+web/*.tsbuildinfo
+web/playwright-report/
+web/test-results/
+web/next-env.d.ts

@@ -1,19 +1,24 @@
 # MatchLens V2.5 development handoff
 
-## Session checkpoint · 2026-12-24
+## Batch 5B · Local web match centre
 
-Work is paused after Batch 5A. The last implementation and verification
-record ends at `076373f` on `codex/v2.5-tactical-studio`. The results and
-known limitations are below. No Batch 5B work has started.
+[Launch instructions](README.md#match-centre-on-the-web). Run FastAPI on
+port 8000 and Next.js on 3000. The browser uses a loopback-only read proxy.
+Search, filters, scores, squads and coverage-aware stats use the local API.
+Tracking fixtures offer a 15-second opening preview on 105 × 68 m pitches.
+The desktop Studio remains the reference for full replay.
 
-Resume from this branch with `$handshake` in Codex or `/handshake` in
-Claude Code. Check the current working tree before editing. After approval,
-start [Batch 5B](ROADMAP.md) with a responsive Liquid Glass match browser
-using the local FastAPI catalogue. Decide how Next.js will reach the local
-API while keeping private fixtures off public services.
+Independent review identified stale positions across gaps and unqualified
+partial counts. Playback now jumps to the next available sample and pauses
+with a gap notice. The stats view flags incomplete shot and pass outcomes
+and xG. Browser checks exercise these cases using injected API responses.
 
-GitHub main was at `76890d1` at close. The development branch is local.
-Public synchronization awaits explicit approval and a full outgoing review.
+Verified the production build, TypeScript, four gateway tests, Chrome at
+1440, 390 and 320 px, 242 Python tests, five release fixtures, Ruff and
+Pyright. All 375 frames of the opening Bundesliga response matched the
+Python replay payload. Hosted web CI, Safari and physical phones remain
+unverified. Batch 5A was published on the development branch at 896560b.
+Batch 5B is local only. Video detection and export remain future work.
 
 ## Batch completion workflow
 
@@ -64,7 +69,7 @@ Limitations:
 - A provider renaming a team is rejected as an identity conflict. Player
   names follow the latest import. No cross-match aggregates yet.
 - Name search ignores case for ASCII only. `/docs` needs the Swagger CDN.
-- No CORS. 5B must add an exact local origin or proxy through Next.js.
+- No CORS. Batch 5B uses a same-origin Next.js proxy.
 - Restart markers are still derived only in Studio. Windows and Linux are
   unverified.
 
@@ -292,6 +297,6 @@ match before rendering. The pinned adapter is in tracking/idsse.py.
 
 ## Next milestone
 
-Batch 5B (Next.js application) is next and requires approval. See the
+Batch 5C (Web Tactical Studio) is next and requires approval. See the
 [web-first plan](ROADMAP.md#v25-status-and-web-first-plan), which also lists
 the V2.5 readiness checks that are still open.

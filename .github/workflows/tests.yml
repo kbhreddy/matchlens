@@ -51,3 +51,38 @@ jobs:
           python -m database --db "$RUNNER_TEMP/matchlens.db" import-demo
           python -m database --db "$RUNNER_TEMP/matchlens.db" import-demo
           python -m database --db "$RUNNER_TEMP/matchlens.db" status
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+      - name: Build and test the local web gateway
+        run: |
+          node --version
+          npm ci
+          npm test
+          npm run build
+      - name: Exercise the browser with synthetic data
+        run: |
+          cd ..
+          python -m pip install -r requirements-api.txt
+          python -m database import-demo
+          python -m api &
+          cd web
+          npm start &
+          curl --retry 12 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3000/api/v1/matches >/dev/null
+          npm run smoke

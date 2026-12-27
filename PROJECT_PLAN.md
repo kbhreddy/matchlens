@@ -19,19 +19,48 @@ to parse a custom file does not establish that the match qualifies.
 
 ## Product goal · match footage to tactical video
 
-A user should be able to choose a permitted match video, see which sections
-can be analyzed, review a synchronized overhead tactical replay and export a
-video. Keep processing local by default. The permanent competition scope
-applies to footage as well as tracking. A file chooser or upload alone
-does not verify the competition, season or permission to use a recording.
+The [video milestones](ROADMAP.md#footage-to-tactical-video) target an
+original MatchLens broadcast overlay and overhead minimap. A Copa del Rey
+reference informs visual design only. Cup footage is excluded. Start with
+one locally processed, permitted 60-second wide broadcast shot. Verify
+competition, season and rights before import. Analysis must work without
+provider tracking, event feeds or reference annotations at inference.
 
-Start with a continuous wide shot. A broadcast may contain cuts, close-ups,
-replays and players outside the frame. Show unavailable intervals and partial
-lineups. Keep estimated positions and uncertain identities visibly distinct
-from observations. Never fill unseen players from event data. The
-[video milestones](ROADMAP.md#footage-to-tactical-video) describe future work.
+- **Time and geometry.** Retain source timestamps, detected image positions
+  and confidence. Map player ground contact points to pitch metres using
+  visible landmarks and known field dimensions. Recheck calibration as the
+  camera moves. Reset it on cuts. Hide unsupported projections, including
+  ground positions for an airborne ball when its location is ambiguous.
+- **Identity.** Track visible players and ball separately. Keep track IDs
+  distinct from player identities. Offer team and shirt-number OCR evidence
+  for human confirmation. Keep ambiguous associations anonymous and record
+  corrections with their time ranges.
+- **Passes.** Infer candidate transfers from visible ball motion and changes
+  of control. Preserve timestamps, endpoint tracks and uncertainty. Count
+  each accepted completion once on a directed sender-to-receiver edge.
+  Keep unresolved transfers separate and trace every edge to its clips.
+- **Movement.** Compute distance and speed only over contiguous visible
+  intervals with reliable metric calibration, identity continuity and valid
+  time deltas. Show observed duration and gaps. Never extrapolate to a full
+  match or bridge occlusions, camera cuts or replays.
+- **Review.** Synchronize source, overlay and minimap on one timeline.
+  Distinguish detections, estimates and human confirmations during review
+  and export. Leave unseen players absent and show unavailable intervals.
 
 ## Current scope
+
+Batch 5B adds the local Next.js match browser and a first-half preview.
+The eventual Studio should keep the match visible as the main view, with
+a camera footprint on a synchronized pitch map, a selectable player panel
+and a timestamped action strip. A pass should link the sender and receiver
+to the underlying evidence. A recovery should replace the pass display.
+On small screens stack the details below the video and let people hide
+labels. Show speed, distance, nearest opponent and possession only where
+the underlying observations support them.
+
+Full web playback (5C)
+and dashboards (5D) will use structured data. Video work starts in 6A
+after separate approval.
 
 The standalone Python engine supports local event analysis, comparable match reports, spatial shot and pass maps, cumulative xG and directed player networks. [Release verification](RELEASE.md) describes how to reproduce the checks. The [roadmap](ROADMAP.md) records the individual batches.
 

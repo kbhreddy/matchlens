@@ -24,17 +24,17 @@ TypeScript over FastAPI). The Python desktop Studio stays the reference for
 tactical accuracy. Keep the V2 CLI and JSON contracts stable and apply the
 [Big Five requirement](PROJECT_PLAN.md#permanent-competition-scope) throughout.
 
-Only 5A is approved. Every later batch needs its own approval.
+Batch 5B is complete locally. Each subsequent batch needs separate approval.
 
 | Order | Work | Acceptance check |
 | --- | --- | --- |
 | 5A · Complete locally | SQLite schema, idempotent imports and read-only FastAPI. | API statistics equal the Python analysis on the demos and five fixtures. |
-| 5B | Next.js application with the Liquid Glass design. | Browse matches from the API at desktop and phone widths. |
-| 5C | Web Tactical Studio and tracking playback (Canvas or WebGL). | Positions, timing, gaps, ball state, restarts and events match the desktop reference. |
-| 5D | Match dashboards and football analytics. | Every figure traces to the API and shows unknowns as unknown. |
-| 6A | Video upload and background processing. | Local permitted files only, with provenance and limits recorded. |
-| 6B | Computer vision: player and ball detection and tracking. | Measured precision and recall on labelled clips. |
-| 6C | Pitch calibration and tactical reconstruction. | Checked landmark error. Unobserved intervals stay marked. |
+| 5B · Complete locally | Next.js Liquid Glass match browser over the local API. | Browse the catalogue by keyboard and touch at desktop and phone widths. Check loading, empty and error states. |
+| 5C | Web Tactical Studio with synchronized playback and seeking. | Compare positions, sample times, gaps, ball state, restarts and events with the desktop reference after seeks and frame steps. |
+| 5D | Match dashboards and directed passing networks. | Reconcile counts and edges with API evidence. Distinguish missing coverage from zero. |
+| 6A | Local broadcast import and background processing. | Verify rights and fixture, preview 60 seconds and preserve source timestamps through decode. |
+| 6B | Detect and track players and ball, calibrate the camera and review shirt numbers. | Measure detection errors, track switches, pitch error and identity coverage against manual labels. |
+| 6C | Reconstruct visible play and export a synchronized tactical video. | Check pass pairs, movement estimates, coverage and overlay timing against the source and independent annotations. |
 | 7 | PostgreSQL, Docker and private beta preparation. | Same query results on both databases. Images exclude private data. |
 
 ### V2.5 readiness checks still open
@@ -68,30 +68,35 @@ belong to Barça Intelligence.
 
 ## Footage to tactical video
 
-The intended user flow is to select a permitted video, process it, review
-the tactical replay and save a synchronized video. The current Studio reads
-structured tracking data. Video input and export are future features.
+The first trial uses **one permitted 60-second broadcast clip** from a
+verified [eligible league](PROJECT_PLAN.md#permanent-competition-scope).
+Choose a clean, continuous wide shot of live play. At inference the only
+play data comes from the video. Keep annotations and any reference tracks
+for evaluation. V2.5 continues to use structured tracking.
 
-1. **V3 · Local import.** Start with a 15–30 second wide-angle clip from a
-   verified eligible match. Check the file, permissions, competition and season.
-   Preserve presentation timestamps and rotation. Preview the selected interval.
-2. **V3 · Tracking and calibration.** Detect players and ball, associate tracks,
-   estimate the pitch projection and validate on labeled frames. Record missing
-   positions, camera cuts, uncertain team assignment and calibration failures.
-   Feed time-stamped observations to the existing tracking interface.
-3. **V4 · Review and export.** Show the source and overhead view on one
-   timeline. Let the user inspect gaps before exporting an overhead MP4 with
-   provenance labels. Check duration, drift, period boundaries and seeks
-   against the source. Keep unobservable passages visibly marked.
-4. **Longer recordings.** Expand to full matches after testing camera changes,
-   replays, occlusions, partial pitch coverage, processing time and memory.
-   Report unsupported intervals instead of inventing a complete formation.
+1. **6A · V3 input.** Check competition, season and usage rights locally.
+   Preserve rotation and presentation timestamps. Verify preview boundaries
+   and log decode gaps, processing time and peak memory.
+2. **6B · V3 observations.** Score player and ball precision and recall
+   separately. Count identity switches after occlusions. Check pitch projection
+   on held-out landmarks during pans and zooms. Compare shirt-number OCR with
+   manual labels and report how often a reviewer can confirm an identity.
+3. **6C · V4 analysis and export.** Check inferred pass times, senders and
+   receivers against manual labels. Reconcile directed network weights with
+   accepted passes. Report visible seconds alongside distance and speed.
+   Compare movement estimates with independent metric measurements where
+   available and label unvalidated estimates. Check the broadcast overlay
+   and minimap at seeks and at the start, middle and end of the exported MP4.
+   Report drift in frames.
+
+Before longer recordings, test cuts, replays, close-ups, occlusion and
+calibration loss with synthetic cases or separately permitted footage.
+Verify that unsupported intervals suppress graphics and accumulation,
+then check recovery after reacquiring the pitch and players. Report
+untested cases separately from observed results.
 
 ## Future experiments
 
-| Stage | First experiment | Evidence needed before expanding |
-|---|---|---|
-| V3 Detection and tracking | Label a short permitted clip. Evaluate player and ball detection separately, then associate players across frames. | Measure precision and recall separately, ball visibility, ID switches, occlusions and processing time. A small or hidden ball is a major risk. |
-| V3 Calibration and movement | Map visible pitch landmarks to field coordinates and recalibrate after camera cuts. Start with occupancy heatmaps. | Check held-out landmark error and time coverage. Estimate speed only from validated metric positions and timestamps. Test smoothing against reference tracks and exclude gaps. |
-| V4 Tactical replay | Synchronize video, tracks and event passes. Estimate possession from ball proximity and continuity, allowing unknown intervals. | Compare possession transitions and inferred passer/recipient pairs with manual labels. Show timing drift and uncertainty during replay. |
-| V5 Explainable analysis | Link each observation to a timestamp, event or measured interval. | Separate measurements from interpretation and withhold unsupported tactical claims. |
+V5 explainable analysis should link each tactical claim to a timestamp,
+event or measured interval. Separate measurements from interpretation
+and withhold unsupported claims.
