@@ -70,3 +70,14 @@ Practise a 60-second pitch, a five-minute architecture walkthrough and a
 For every uncertain answer, find the relevant code or test and retry in
 your own words. Finish by changing a small requirement and writing a
 regression test yourself.
+
+## Debugging example · disappearing numbers
+
+The first renderer hid both numbers below a 3.2 m separation. A pair moving
+back and forth across that threshold caused repeated toggles. Explain why
+the presentation layer now separates badges while preserving each point.
+Contrast blending the display between adjacent measured positions with
+inventing a ball trajectory during a stoppage. At 25 Hz the samples are
+40 ms apart. A screen can show several intermediate positions, but these
+are not additional measurements. Demonstrate the difference by pausing,
+stepping and toggling Numbers.

@@ -507,8 +507,12 @@ or open [Studio](http://127.0.0.1:3000/#studio) with the local Bundesliga
 fixture imported. Use H1 or H2 and enter a time relative to the first sample
 of that half. Arrow keys on the timeline step one sample. Escape closes the
 expanded view. Click a marker or choose a player to see movement and a
-2.5-second trail. The Numbers toggle hides labels. In crowds close markers
-keep their positions and suppress overlapping numbers.
+2.5-second trail. The Numbers toggle hides labels. When players crowd together,
+shirt badges separate and leader lines point back to their tracked positions.
+Turn Numbers off to inspect the positions alone. During playback, the web
+view blends matching observations between consecutive samples up to 40 ms
+apart. It never blends through gaps, substitutions or a held ball restart.
+Pausing and stepping show recorded samples. Statistics always use samples.
 
 Playback fetches 30-second windows. Event cards cover supported actions in
 the current window. An event seeks its aligned sample. During a stoppage,

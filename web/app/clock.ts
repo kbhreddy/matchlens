@@ -2,6 +2,9 @@ import type { Clip } from "./data";
 
 const WINDOW = 30;
 const US = 1_000_000;
+const MAX_BLEND_US = 40_000;
+type Frame = Clip["replay"]["frames"][number];
+const exact = { fraction: 0, following: null };
 
 function timeline(clip: Clip) {
   const sequence = clip.sequences.find((s) => s.period === clip.window.period)!;
@@ -34,6 +37,8 @@ type State = {
   period: number;
   index: number;
   time: number;
+  fraction: number;
+  following: Frame | null;
   duration: number;
   speed: number;
   playing: boolean;
@@ -47,6 +52,7 @@ function initial(period: number): State {
     period,
     index: 0,
     time: 0,
+    ...exact,
     duration: 0,
     speed: 1,
     playing: false,
@@ -71,7 +77,7 @@ export function createClock(id: number) {
         period: number;
         controller: AbortController;
         result: Promise<Clip | null>;
-        ready: boolean;
+        ready?: Clip | null;
       }
     | undefined;
 
@@ -104,15 +110,41 @@ export function createClock(id: number) {
         throw new Error("Unavailable tracking window");
       return body as Clip;
     });
-    pending = { start, period, controller, result, ready: false };
+    pending = { start, period, controller, result };
     return result;
+  }
+
+  // Keep the measured sample and its timestamp authoritative for all controls.
+  function progress(clip: Clip, index: number, target: number) {
+    const frames = clip.replay.frames;
+    const buffered = pending?.ready;
+    let following = frames[index + 1];
+    if (
+      !following &&
+      buffered &&
+      buffered.window.start === clip.window.next_start &&
+      buffered.window.period === clip.window.period &&
+      buffered.origin_us === clip.origin_us
+    )
+      following = buffered.replay.frames[0];
+    if (!following || following.gapBefore) return exact;
+    const start = frames[index].timestampUs;
+    const span = following.timestampUs - start;
+    if (
+      span <= 0 ||
+      span > MAX_BLEND_US ||
+      target <= start ||
+      target >= following.timestampUs
+    )
+      return exact;
+    return { following, fraction: (target - start) / span };
   }
 
   function display(
     clip: Clip,
     index: number,
     playing: boolean,
-    keepAnchor = false,
+    target?: number,
   ) {
     const time = (clip.replay.frames[index].timestampUs - clip.origin_us) / US;
     const { duration } = timeline(clip);
@@ -120,6 +152,9 @@ export function createClock(id: number) {
     if (clip !== state.clip) attemptedPrefetch = undefined;
     playing = playing && time < duration;
     update({
+      ...(playing && target !== undefined
+        ? progress(clip, index, target)
+        : exact),
       clip,
       period: clip.window.period,
       index,
@@ -140,8 +175,8 @@ export function createClock(id: number) {
       attemptedPrefetch = clip;
       const speculative = read(next);
       speculative.then(
-        () => {
-          if (pending?.result === speculative) pending.ready = true;
+        (buffered) => {
+          if (pending?.result === speculative) pending.ready = buffered;
         },
         () => {
           if (pending?.result === speculative) pending = undefined;
@@ -149,7 +184,8 @@ export function createClock(id: number) {
       );
     }
     if (playing) {
-      if (!keepAnchor) anchor = performance.now() - (time * 1000) / state.speed;
+      if (target === undefined)
+        anchor = performance.now() - (time * 1000) / state.speed;
       animation = requestAnimationFrame(tick);
     }
   }
@@ -183,9 +219,15 @@ export function createClock(id: number) {
       void move(next, next, true, elapsedMs);
       return;
     }
-    if (i === index && clip === state.clip)
+    if (i === index && clip === state.clip) {
+      const nextProgress = progress(clip, i, target);
+      if (
+        state.fraction !== nextProgress.fraction ||
+        state.following !== nextProgress.following
+      )
+        update(nextProgress);
       animation = requestAnimationFrame(tick);
-    else display(clip, i, true, true);
+    } else display(clip, i, true, target);
   }
 
   async function move(
@@ -205,14 +247,16 @@ export function createClock(id: number) {
         const buffered =
           pending?.start === start &&
           pending.period === state.period &&
-          pending.ready;
-        if (!buffered) update({ loading: true, playing: play, failed: false });
+          pending.ready !== undefined;
+        if (!buffered)
+          update({ ...exact, loading: true, playing: play, failed: false });
         do {
           clip = await read(start);
           if (request !== generation) return;
           pending = undefined;
           if (clip) break;
-          if (buffered) update({ loading: true, playing: play, failed: false });
+          if (buffered)
+            update({ ...exact, loading: true, playing: play, failed: false });
           start += backwards ? -WINDOW : WINDOW;
           if (start < 0 || start > state.duration) throw new Error("No sample");
         } while (!clip);
@@ -245,7 +289,7 @@ export function createClock(id: number) {
     } catch {
       if (request !== generation) return;
       pending = undefined;
-      update({ failed: true, playing: false, loading: false });
+      update({ ...exact, failed: true, playing: false, loading: false });
     }
   }
 
@@ -253,7 +297,7 @@ export function createClock(id: number) {
     cancelAnimationFrame(animation);
     if (state.playing) {
       generation++;
-      update({ playing: false, loading: false });
+      update({ ...exact, playing: false, loading: false });
     }
   }
 

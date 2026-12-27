@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useLayoutEffect, useRef } from "react";
 import {
   Play,
   Pause,
@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { Clip } from "./data";
 import { useStudio } from "./useStudio";
+import { badges, interpolate, type Badge } from "./display";
 import { movement, clock } from "./motion";
 function Field() {
   return (
@@ -102,6 +103,52 @@ export default function Pitch({
     () => new Map(clip?.profiles.map((p) => [p.track_id, p])),
     [clip],
   );
+  const frame = clip?.replay.frames[index];
+  const display = frame && interpolate(frame, s.following, s.fraction);
+  const visible = display?.players.filter(placed) ?? [];
+  const radius = numbers ? 1.52 : 1;
+  const previous = useRef<{
+    positions: Badge[];
+    time: number;
+    period: number;
+  } | null>(null);
+  const historyFrame = previous.current;
+  const dt =
+    display && s.following
+      ? s.fraction * (s.following.timestampUs - display.timestampUs)
+      : 0;
+  const instant = (display?.timestampUs ?? 0) + dt;
+  const elapsed = instant - (historyFrame?.time ?? 0);
+  const continuous =
+    historyFrame?.period === period &&
+    elapsed >= 0 &&
+    elapsed <= 100000 &&
+    !frame?.gapBefore;
+  const positions =
+    display && numbers
+      ? badges(
+          visible,
+          display.ball,
+          radius,
+          continuous ? historyFrame?.positions : undefined,
+          Math.exp(-Math.max(0, elapsed) / 85000),
+        )
+      : null;
+  useLayoutEffect(() => {
+    previous.current = positions ? { positions, time: instant, period } : null;
+  });
+  const selected =
+    focus ||
+    clip?.replay.frames[0].players.find(
+      (p) => roster.get(p.trackId)?.shirt === "10",
+    )?.trackId ||
+    clip?.replay.frames[0].players[0]?.trackId ||
+    "";
+  const stats = useMemo(
+    () =>
+      clip && frame ? movement(clip.replay.frames, index, selected) : null,
+    [clip, index, selected, frame],
+  );
   if (!clip)
     return (
       <div className="empty" role="status">
@@ -115,18 +162,19 @@ export default function Pitch({
       </div>
     );
   const { teams, frames, pitch } = clip.replay;
-  if (pitch.length !== 105 || pitch.width !== 68 || !frames[index])
+  if (
+    pitch.length !== 105 ||
+    pitch.width !== 68 ||
+    !frame ||
+    !display ||
+    !stats
+  )
     return <div className="empty">No compatible pitch for this sequence.</div>;
-  const frame = frames[index],
-    { ball } = frame;
+  const { ball } = frame,
+    shownBall = display.ball;
   const players = frame.players.filter(placed);
-  const selectedId =
-    focus ||
-    frames[0].players.find((p) => roster.get(p.trackId)?.shirt === "10")
-      ?.trackId ||
-    frames[0].players[0]?.trackId;
-  const current = players.find((p) => p.trackId === selectedId);
-  const track = selectedId ?? "";
+  const track = selected;
+  const current = players.find((p) => p.trackId === track);
   const profile = roster.get(track);
   const color = (p: Player) =>
     p.teamId === teams[0]
@@ -139,7 +187,7 @@ export default function Pitch({
           : "#ff6666"
         : "#a5b6c3";
   const name = (key: string) => roster.get(key)?.name ?? key;
-  const stats = movement(frames, index, track);
+
   const rivals = current?.teamId
     ? players
         .filter((p) => p.teamId && p.teamId !== current.teamId)
@@ -236,16 +284,34 @@ export default function Pitch({
                   strokeWidth=".35"
                 />
               )}
-              {players.map((p) => {
+              {positions?.map(({ anchor, x, y, trackId }) =>
+                Math.hypot(x - anchor.x, y - anchor.y) > 0.1 ? (
+                  <g key={trackId} pointerEvents="none">
+                    <line
+                      x1={anchor.x}
+                      y1={anchor.y}
+                      x2={x}
+                      y2={y}
+                      stroke="#dffbef"
+                      strokeWidth=".16"
+                    />
+                    <circle
+                      cx={anchor.x}
+                      cy={anchor.y}
+                      r=".42"
+                      fill={color(visible.find((p) => p.trackId === trackId)!)}
+                      stroke="#062e31"
+                      strokeWidth=".12"
+                    />
+                  </g>
+                ) : null,
+              )}
+              {visible.map((p, i) => {
                 const selected = p.trackId === track;
                 const shirt =
                   roster.get(p.trackId)?.shirt ??
                   (synthetic ? p.trackId.slice(-2) : "");
-                const radius = players.some(
-                  (q) => q !== p && Math.hypot(p.x - q.x, p.y - q.y) < 3.2,
-                )
-                  ? 1
-                  : 1.52;
+                const badge = positions?.[i] ?? p;
                 return (
                   <g
                     key={p.trackId}
@@ -263,38 +329,43 @@ export default function Pitch({
                     onClick={() => pick(p.trackId)}
                   >
                     <title>{name(p.trackId)}</title>
-                    {selected && (
+                    <g
+                      className="badge"
+                      transform={`translate(${badge.x - p.x} ${badge.y - p.y})`}
+                    >
+                      {selected && (
+                        <circle
+                          r="2.25"
+                          fill="#7dfad42b"
+                          stroke="#88ffcc"
+                          strokeWidth=".37"
+                        />
+                      )}
                       <circle
-                        r="2.25"
-                        fill="#7dfad42b"
-                        stroke="#88ffcc"
-                        strokeWidth=".37"
+                        r={radius}
+                        stroke="#062e31"
+                        strokeWidth=".2"
+                        fill={color(p)}
                       />
-                    )}
-                    <circle
-                      r={radius}
-                      stroke="#062e31"
-                      strokeWidth=".2"
-                      fill={color(p)}
-                    />
-                    {numbers && radius > 1 && (
-                      <text
-                        y=".56"
-                        textAnchor="middle"
-                        fill="#081829"
-                        fontSize="1.55"
-                        fontWeight="750"
-                      >
-                        {shirt}
-                      </text>
-                    )}
+                      {numbers && (
+                        <text
+                          y=".56"
+                          textAnchor="middle"
+                          fill="#081829"
+                          fontSize="1.55"
+                          fontWeight="750"
+                        >
+                          {shirt}
+                        </text>
+                      )}
+                    </g>
                   </g>
                 );
               })}
-              {ball.x !== null && ball.y !== null && (
+              {shownBall.x !== null && shownBall.y !== null && (
                 <g
                   pointerEvents="none"
-                  transform={`translate(${ball.x} ${ball.y})`}
+                  transform={`translate(${shownBall.x} ${shownBall.y})`}
                 >
                   <circle
                     r="1.45"

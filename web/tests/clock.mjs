@@ -59,6 +59,44 @@ async function setup(t, load) {
   };
 }
 
+test("display progress uses measured timestamps while controls keep exact samples", async (t) => {
+  const c = await setup(t, () => windowData(0, [0, 0.032, 0.072, 0.12]));
+  const frames = c.state().clip.replay.frames;
+  c.toggle();
+  c.tick(8);
+  assert.equal(c.state().following, frames[1]);
+  assert.equal(c.state().fraction, 0.25);
+  c.tick(8);
+  assert.equal(c.state().fraction, 0.5);
+  assert.equal(c.state().time, 0);
+  assert.equal(c.state().index, 0);
+  c.tick(26);
+  assert.equal(c.state().time, 0.032);
+  assert.equal(c.state().index, 1);
+  assert.equal(c.state().fraction, 0.25);
+  assert.equal(c.state().following, frames[2]);
+  c.pause();
+  assert.equal(c.state().following, null);
+  assert.equal(c.state().fraction, 0);
+  c.step(1);
+  assert.equal(c.state().time, 0.072);
+  c.toggle();
+  c.tick(20);
+  assert.equal(c.state().following, null); // Over 40 ms even without a gap flag.
+  assert.equal(c.state().fraction, 0);
+  c.seek(0.016);
+  assert.equal(c.state().time, 0);
+  assert.equal(c.state().fraction, 0);
+});
+
+test("display progress never crosses a flagged gap even within 40 ms", async (t) => {
+  const c = await setup(t, () => windowData(0, [0, 0.04], 1, 1));
+  c.toggle();
+  c.tick(20);
+  assert.equal(c.state().following, null);
+  assert.equal(c.state().fraction, 0);
+});
+
 test("speed changes preserve fractional time and playback stops at a gap", async (t) => {
   const c = await setup(t, () => windowData(0, [0, 0.04, 0.08, 9], 1, 3));
   assert.equal(c.state().time, 0);
@@ -184,9 +222,14 @@ test("a prefetched boundary preserves elapsed time and the fractional anchor", a
   c.seek(29.96);
   await setImmediate();
   c.toggle();
-  c.tick(90);
+  c.tick(20);
+  assert.equal(c.state().time, 29.96);
+  assert.equal(c.state().following.timestampUs, 32_000_000);
+  assert.equal(c.state().fraction, 0.5);
+  c.tick(70);
   await setImmediate();
   assert.equal(c.state().time, 30.04);
+  assert.equal(c.state().fraction, 0.25);
   c.tick(30);
   assert.equal(c.state().time, 30.08);
 });

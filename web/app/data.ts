@@ -77,9 +77,14 @@ export type Clip = {
     teams: string[];
     pitch: { length: number; width: number };
     frames: {
+      period: number;
       timestampUs: number;
       gapBefore: boolean;
-      players: (Point & { teamId: string | null; trackId: string })[];
+      players: (Point & {
+        teamId: string | null;
+        status: string;
+        trackId: string;
+      })[];
       ball: Point & {
         height: number | null;
         status: string;

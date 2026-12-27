@@ -73,10 +73,61 @@ const assert = require("node:assert/strict");
       .locator(".segments button[aria-pressed=true]")
       .filter({ hasText: "H2" })
       .waitFor();
+    await seek(2046.64);
+    const labels = page.locator(".marker text");
+    assert.equal(await labels.count(), 22);
+    assert.ok(
+      (await labels.allTextContents()).every((shirt) => /^\d+$/.test(shirt)),
+    );
+    await snap("crowd");
+    await btn("Numbers").click();
+    assert.equal(await labels.count(), 0);
+    await btn("Numbers").click();
+    assert.equal(await labels.count(), 22);
     await seek(2100);
     await page.getByText(/Play stopped/).waitFor();
     await page.locator(".signal button").click();
     await at(2104);
+    const anchors = () =>
+      page
+        .locator(".marker")
+        .evaluateAll((nodes) =>
+          nodes.map((node) => node.getAttribute("transform")),
+        );
+    const start = await anchors();
+    await page.getByLabel("Speed", { exact: true }).selectOption("0.25");
+    await btn("Play").click();
+    const result = await page.evaluate(async () => {
+      const samples = new Set(),
+        positions = new Set(),
+        balls = new Set(),
+        counts = new Set();
+      for (let i = 0; i < 24; i++) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        samples.add(document.querySelector(".scrub input").value);
+        positions.add(
+          Array.from(document.querySelectorAll(".marker"), (n) =>
+            n.getAttribute("transform"),
+          ).join(),
+        );
+        balls.add(
+          document
+            .querySelector(".pitch svg > g:last-child")
+            .getAttribute("transform"),
+        );
+        counts.add(document.querySelectorAll(".marker text").length);
+      }
+      return [samples.size, positions.size, balls.size, [...counts]];
+    });
+    await btn("Pause").click();
+    console.log(
+      "Sample times / marker poses / ball poses / jersey counts",
+      result,
+    );
+    assert.deepEqual(result[3], [22]);
+    assert.ok(result[1] > result[0] && result[2] > result[0]);
+    await seek(2104);
+    assert.deepEqual(await anchors(), start);
     await page
       .locator(".actions button")
       .filter({ hasText: "Penalty goal" })

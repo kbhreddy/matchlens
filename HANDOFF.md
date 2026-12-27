@@ -1,5 +1,20 @@
 # MatchLens V2.5 development handoff
 
+## 5C follow-up · Jersey visibility and display motion
+
+The web renderer used to hide shirt labels below a 3.2 m separation.
+Badges now spread independently of source anchors. Turn Numbers off for
+unlabelled dots. The display blends consecutive compatible observations
+over at most 40 ms, including prefetched boundaries. Statistics and paused
+frames use source samples. Do not infer missing motion during stoppages.
+
+Independent review flagged severe corner congestion. Added a 22-player
+corner regression and raised the layout iteration ceiling. Verified 244
+Python and 22 web tests, type check, build and Chrome at three widths.
+In the local penalty test H2 35:04 at quarter speed, all 22 shirts stayed
+visible and both players and ball moved between measured samples. See
+reports/5c/crowd.png locally for H2 34:06.64. No desktop renderer changes.
+
 ## Batch 5C · Interactive Web Tactical Studio
 
 [Start both services](README.md#match-centre-on-the-web) and open
