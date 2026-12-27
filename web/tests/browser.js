@@ -16,7 +16,7 @@ const assert = require("node:assert/strict");
       if (process.env.CAPTURE) {
         await page.getByLabel("Clip frame").waitFor();
         await page.screenshot({
-          path: "../reports/5b/view" + width + ".png",
+          path: "../reports/5c/view" + width + ".png",
           fullPage: true,
         });
       }
@@ -51,6 +51,7 @@ const assert = require("node:assert/strict");
         const response = await route.fetch();
         const json = await response.json();
         const frames = json.replay.frames;
+        json.origin_us += 1000000;
         frames[1].gapBefore = true;
         frames.forEach(
           (frame, i) => (frame.timestampUs += i ? 9000000 : 1000000),
@@ -61,7 +62,7 @@ const assert = require("node:assert/strict");
       await page.getByText("00:00.00", { exact: true }).waitFor();
       await button("Play").click();
       await page.getByText(/Gap before sample/).waitFor({ timeout: 1800 });
-      assert.equal(await page.getByLabel("Clip frame").inputValue(), "1");
+      assert.equal(await page.getByLabel("Clip frame").inputValue(), "8.04");
       await button("Play").waitFor();
       await button("Stats").click();
       await page.getByText(/Incomplete data for xG, pass outcomes/).waitFor();

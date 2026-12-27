@@ -51,3 +51,10 @@ verified progress, open issues and the next approved scope. Commit reviewed
 changes locally, refresh Handshake with the final commit and report any
 GitHub sync pending. Before an approved push, check the remote and review
 the entire outgoing range for private data, secrets and author identities.
+
+For each web milestone, capture representative desktop and phone screenshots
+in ignored reports/, inspect them and include them in the completion reply.
+Open the finished preview on the Mac and verify the URL. Keep the interview
+guide current with engineering decisions, limitations and evidence. At
+project completion reserve a guided walkthrough and mock interview with
+the owner, including questions about their own contributions and AI use.

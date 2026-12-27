@@ -58,8 +58,7 @@ On small screens stack the details below the video and let people hide
 labels. Show speed, distance, nearest opponent and possession only where
 the underlying observations support them.
 
-Full web playback (5C)
-and dashboards (5D) will use structured data. Video work starts in 6A
+Studio (5C) uses structured tracking. Dashboards (5D) will use verified events. Video work starts in 6A
 after separate approval.
 
 The standalone Python engine supports local event analysis, comparable match reports, spatial shot and pass maps, cumulative xG and directed player networks. [Release verification](RELEASE.md) describes how to reproduce the checks. The [roadmap](ROADMAP.md) records the individual batches.

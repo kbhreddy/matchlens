@@ -1,6 +1,8 @@
 """Portable adapter checks plus optional tests against the local official release."""
 
+from hashlib import sha256
 from math import dist
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -120,6 +122,35 @@ class AdapterTests(unittest.TestCase):
                          (b'TeamId="a"', b'TeamId="b"')]:
             with self.subTest(old=old), self.assertRaises(TrackingError):
                 idsse._clip(data.replace(old, new, 1), metadata, 1, 10000, 10002)
+
+    def test_positions_verification_reused_only_for_unchanged_file(self):
+        with TemporaryDirectory() as directory, \
+                patch.object(idsse, "METADATA_SHA", sha256(b"meta").hexdigest()), \
+                patch.object(idsse, "POSITIONS_SHA", sha256(b"good").hexdigest()), \
+                patch.object(idsse, "_metadata"), patch.object(idsse, "_clip") as clip, \
+                patch.object(idsse, "sha256", wraps=sha256) as digest:
+            (Path(directory) / "match.xml").write_bytes(b"meta")
+            positions = Path(directory) / "positions.xml"
+            positions.write_bytes(b"good")
+            load_koln_bayern(directory)
+            load_koln_bayern(directory, start=60)
+            self.assertEqual(digest.call_count, 3)  # two metadata checks, one positions check
+            old = positions.stat()
+            positions.write_bytes(b"evil")
+            os.utime(positions, ns=(old.st_atime_ns, old.st_mtime_ns))
+            with self.assertRaisesRegex(TrackingError, "original"):
+                load_koln_bayern(directory)
+            replacement = Path(directory) / "replacement"
+            replacement.write_bytes(b"oops")
+            os.utime(replacement, ns=(old.st_atime_ns, old.st_mtime_ns))
+            replacement.replace(positions)
+            with self.assertRaisesRegex(TrackingError, "original"):
+                load_koln_bayern(directory)
+            self.assertEqual(clip.call_count, 2)
+            positions.write_bytes(b"good")
+            clip.side_effect = lambda *_: positions.write_bytes(b"modified")
+            with self.assertRaisesRegex(TrackingError, "changed during clip read"):
+                load_koln_bayern(directory)
 
     def test_file_checks_and_limits(self):
         with TemporaryDirectory() as directory:

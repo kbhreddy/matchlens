@@ -101,3 +101,15 @@ test("timeouts have a distinct sanitized error", async (t) => {
   assert.equal(result.status, 504);
   assert.equal((await result.json()).error.code, "timeout");
 });
+test("a tracking gap reaches playback without the upstream detail", async (t) => {
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json(
+      { error: { code: "empty_window", message: "private" } },
+      { status: 422 },
+    ),
+  );
+  const response = await read(["matches", "1", "tracking"]);
+  assert.deepEqual(await response.json(), {
+    error: { code: "empty_window", message: "Tracking gap." },
+  });
+});

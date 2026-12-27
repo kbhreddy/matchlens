@@ -1,5 +1,29 @@
 # MatchLens V2.5 development handoff
 
+## Batch 5C · Interactive Web Tactical Studio
+
+[Start both services](README.md#match-centre-on-the-web) and open
+[Studio](http://127.0.0.1:3000/#studio). Select a player, step a sample or
+jump to H1 15:00 for the corner. The opening event before tracking is
+disabled. A recorded event and the actual restart can have different times.
+
+The web clock fetches bounded windows, prefetches one successor and pauses
+after a gap. The API includes verified roster metadata and desktop restart
+markers. Verification caches the pinned digest decision per process using
+file identity and change timestamps. This assumes stable local source files
+and reliable filesystem metadata. Window movement estimates and restart
+markers do not span window boundaries. Only supported events appear.
+
+Independent review found timing drift at buffered boundaries, early gap
+jumps, a first-period assumption and ambiguous event coverage. Fixed and
+retested. 244 Python tests, five release fixtures, Ruff, Pyright, 16 web
+tests, type check and production build passed. Local Chrome checks passed
+at 1440, 390 and 320 px. Compared 3,259 frames in five Next.js responses
+against the Python replay including H2 stoppage and the last window.
+Safari, physical phones and hosted 5C CI remain unverified. Screenshots
+stay in ignored reports/5c. See [interview notes](docs/INTERVIEW.md).
+Batches 5B and 5C are local. No publication approved.
+
 ## Batch 5B · Local web match centre
 
 [Launch instructions](README.md#match-centre-on-the-web). Run FastAPI on
@@ -297,6 +321,6 @@ match before rendering. The pinned adapter is in tracking/idsse.py.
 
 ## Next milestone
 
-Batch 5C (Web Tactical Studio) is next and requires approval. See the
+Batch 5D (dashboards and passing networks) is next and requires approval. See the
 [web-first plan](ROADMAP.md#v25-status-and-web-first-plan), which also lists
 the V2.5 readiness checks that are still open.

@@ -43,6 +43,36 @@ export type Stats = {
 };
 type Point = { x: number | null; y: number | null };
 export type Clip = {
+  origin_us: number;
+  sequences: {
+    period: number;
+    duration_seconds: number;
+    sample_rate_hz: number | null;
+  }[];
+  window: {
+    start: number;
+    seconds: number;
+    period: number;
+    next_start: number | null;
+  };
+  events:
+    | {
+        event_id: string;
+        label: string;
+        frame_index: number | null;
+        timestamp_us: number;
+        player_id: string | null;
+        team_id: string | null;
+      }[]
+    | null;
+  profiles: { track_id: string; name: string; shirt: string }[];
+  restarts: {
+    start: number;
+    index: number;
+    spot: [number, number];
+    label: string;
+    taker: string | null;
+  }[];
   replay: {
     teams: string[];
     pitch: { length: number; width: number };
@@ -50,7 +80,11 @@ export type Clip = {
       timestampUs: number;
       gapBefore: boolean;
       players: (Point & { teamId: string | null; trackId: string })[];
-      ball: Point & { status: string; alive: boolean | null };
+      ball: Point & {
+        height: number | null;
+        status: string;
+        alive: boolean | null;
+      };
     }[];
   };
 };

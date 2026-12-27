@@ -502,10 +502,26 @@ npm start
 
 Open [MatchLens](http://127.0.0.1:3000). Search by team or filter by
 competition and season. On a phone swipe the fixture list horizontally.
-The score is the final result. Tracking fixtures offer an opening preview
-of up to 15 seconds. Space activates a focused playback button. Use arrow
-keys on the slider to step by sample and Escape to exit expanded view.
-Stats and squads reflect provider coverage. Use the help button for sources.
+The score is the final result. Select **Open Studio** on a tracking fixture
+or open [Studio](http://127.0.0.1:3000/#studio) with the local Bundesliga
+fixture imported. Use H1 or H2 and enter a time relative to the first sample
+of that half. Arrow keys on the timeline step one sample. Escape closes the
+expanded view. Click a marker or choose a player to see movement and a
+2.5-second trail. The Numbers toggle hides labels. In crowds close markers
+keep their positions and suppress overlapping numbers.
+
+Playback fetches 30-second windows. Event cards cover supported actions in
+the current window. An event seeks its aligned sample. During a stoppage,
+a separate restart button jumps to the first live sample when present in
+that window. The ring shows the recorded restart spot. A held ball indicates
+a source stoppage. Missing samples stay missing. Statistics reset on gaps,
+window boundaries and track changes. Speed estimates use displacement over
+about half a second. Distance sums successive positions. These are local
+estimates and include measurement noise. See the [interview guide](docs/INTERVIEW.md).
+
+The optional local acceptance check `node tests/bundesliga.js` runs from web
+with both services, Chrome and the local Köln–Bayern dataset available. It
+writes screenshots to ignored reports/5c. Never publish them with raw data.
 
 With both services running, run `npm run smoke` from web with Google Chrome
 installed and the synthetic demo imported. For development use `npm run dev`

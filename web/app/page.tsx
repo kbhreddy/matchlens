@@ -13,13 +13,7 @@ import {
   CircleHelp,
   X,
 } from "lucide-react";
-import {
-  useData,
-  type Match,
-  type Stats,
-  type Lineups,
-  type Clip,
-} from "./data";
+import { useData, type Match, type Stats, type Lineups } from "./data";
 import Pitch from "./Pitch";
 
 const date = (m: Match) =>
@@ -61,21 +55,6 @@ function Status({ failed, retry }: { failed?: boolean; retry: () => void }) {
       )}
     </div>
   );
-}
-function Preview({ id }: { id: number }) {
-  const result = useData<Clip>(
-    "matches/" + id + "/tracking?period=1&seconds=15",
-  );
-  if (
-    result.data &&
-    (result.data.replay.pitch.length !== 105 ||
-      result.data.replay.pitch.width !== 68 ||
-      !result.data.replay.frames.length)
-  )
-    return (
-      <div className="empty">No compatible pitch preview for this clip.</div>
-    );
-  return result.data ? <Pitch {...result.data} /> : <Status {...result} />;
 }
 function Figures({ match: m }: { match: Match }) {
   const result = useData<Stats>("matches/" + m.id + "/stats");
@@ -181,7 +160,7 @@ function Details({ match: m }: { match: Match }) {
         </button>
       </nav>
       {tab === "Pitch" ? (
-        <Preview id={m.id} />
+        <Pitch id={m.id} synthetic={m.synthetic} />
       ) : tab === "Stats" ? (
         hasStats ? (
           <Figures match={m} />
@@ -345,9 +324,9 @@ export default function Page() {
       {info && (
         <section className="glass help">
           Local catalogue · StatsBomb Open Data and DFL / Bassek et al. tracking
-          where available. Synthetic fixtures are marked. Tactical previews show
-          the first 15 seconds, with markers matching the shirt colours. The
-          score is the final result.
+          where available. Synthetic fixtures are marked. Open Studio to follow
+          available periods. The clock starts at the first tracking sample of
+          each half. The score is the final result.
         </section>
       )}
       {result.data ? <Browser matches={result.data} /> : <Status {...result} />}

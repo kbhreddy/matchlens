@@ -3,8 +3,10 @@
 from datetime import datetime, timedelta
 from hashlib import sha256
 from mmap import ACCESS_READ, mmap
+from os import fstat
 from pathlib import Path
 import re
+from threading import Lock
 from xml.etree import ElementTree as ET
 
 from .models import (BallObservation, PitchDimensions, PlayerObservation, PlayerProfile,
@@ -136,6 +138,28 @@ def _clip(data, metadata, half, start, stop):
     return sequence
 
 
+# One verified release per process. Keep no file handle, mapping or sample data.
+_verification_lock = Lock()
+_verified_positions = None
+
+
+def _identity(file):
+    stat = fstat(file.fileno())
+    return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns,
+            POSITIONS_SHA)
+
+
+def _verify_positions(file, data):
+    global _verified_positions
+    with _verification_lock:
+        identity = _identity(file)
+        if identity != _verified_positions:
+            require(sha256(data).hexdigest() == POSITIONS_SHA, "Expected original J03WMX positions.xml")
+            require(_identity(file) == identity, "Positions changed during verification")
+            _verified_positions = identity
+        return identity
+
+
 def load_koln_bayern(directory, *, half=1, start=0, seconds=60):
     """Load up to five minutes, starting at an integer second within a half."""
     require(type(half) is int and half in HALVES, "Choose half 1 or 2")
@@ -152,7 +176,9 @@ def load_koln_bayern(directory, *, half=1, start=0, seconds=60):
         with (directory / "positions.xml").open("rb") as file:
             require(file.read(1), "Empty positions.xml")
             with mmap(file.fileno(), 0, access=ACCESS_READ) as data:
-                require(sha256(data).hexdigest() == POSITIONS_SHA, "Expected original J03WMX positions.xml")
-                return _clip(data, metadata, half, first, min(first + seconds * RATE, last + 1))
+                identity = _verify_positions(file, data)
+                clip = _clip(data, metadata, half, first, min(first + seconds * RATE, last + 1))
+                require(_identity(file) == identity, "Positions changed during clip read")
+                return clip
     except OSError as exc:
         raise TrackingError("Cannot read J03WMX files. See data/TRACKING.md for setup.") from exc

@@ -1,0 +1,72 @@
+# Explaining MatchLens
+
+Use this guide during development. At the end, reserve a dedicated session
+to run the demo, trace one request, explain the trade-offs without notes
+and practise follow-up questions. Update examples as features ship.
+
+## A short explanation to practise
+
+MatchLens lets someone inspect a football match and connect an event to
+where the players were on the pitch. I chose to keep timing and data
+quality visible. In the web Studio you can step through a recorded corner,
+compare the event timestamp to the restart and inspect a player's motion.
+The current demo uses structured data. Inferring it from broadcast footage
+is a separate computer vision problem.
+
+Describe which choices you made yourself, where coding agents contributed,
+what you checked and which reviewer findings changed the implementation.
+
+## Three-minute demo
+
+1. Start FastAPI and Next.js as described in the README. Show a fixture
+   with partial coverage. Explain why an unknown value stays distinct from
+   a measured zero.
+2. With the local Bundesliga fixture, open Studio and jump to 15:00 in H1.
+   Select Corner. The event is logged at 15:04.02. The displayed frame is
+   15:04.00 and tracking resumes at 15:05.00. The restart button seeks that
+   first live sample. Explain why joining the two spots with an animated
+   flight would invent movement.
+3. Select a player and step a frame. In H2 jump to 35:00, then compare the
+   penalty restart and goal. Describe one limitation of the selected player
+   chart, including what happens when the window changes.
+
+## Trace one request on a whiteboard
+
+- SQLite stores identity, fixture summaries and tracking references. Why
+  keep individual tracking frames in their original files? Avoid a duplicate
+  import, at the cost of needing the verified files for playback.
+- Next.js restricts local requests to a small read-only API. FastAPI
+  validates parameters and selects one period and a bounded window.
+  Trace web/app/clock.ts → web/app/api/v1/[...parts]/route.ts →
+  api/tracking.py → tracking/idsse.py → web_replay.py → web/app/Pitch.tsx.
+- React reads a playback clock. At 25 Hz a sample lasts 40 ms. The browser
+  refresh rate is independent. A delayed display tick can skip rendering a
+  sample, but stepping still visits it. A prefetched window keeps elapsed
+  time across a boundary. A gap pauses on the first available sample after it.
+- A 30-second window has up to 750 frames at 25 Hz. The clock can prefetch
+  one more. Compare memory and seek latency with downloading a whole half.
+  Explain why the pinned digest cache assumes stable local file metadata.
+
+## Questions to answer without notes
+
+- How do you know the web view agrees with the source? Demonstrate a real
+  timestamp comparison and a synthetic gap test. Explain the difference
+  between matching a provider and proving physical accuracy.
+- Why did the reviewer test 29.96 seconds? Reproduce the consequence of
+  restarting the clock at 30.00 after an 80 ms tick.
+- A player moves 3 m in a straight line in 0.5 s. Explain 21.6 km/h,
+  displacement versus path length, and how position noise affects each.
+  Why are these window estimates unsuitable as full-match totals?
+- What does a ball near a player prove? Proximity alone cannot establish a
+  pass, identity or possession. Explain how off-screen players and camera
+  changes complicate a future broadcast-only version.
+- Which part would you redesign for public deployment? Discuss data rights,
+  authentication, service isolation and monitoring before scaling.
+
+## Final learning session
+
+Practise a 60-second pitch, a five-minute architecture walkthrough and a
+15-minute mock technical interview. Have the interviewer vary the examples.
+For every uncertain answer, find the relevant code or test and retry in
+your own words. Finish by changing a small requirement and writing a
+regression test yourself.

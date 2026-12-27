@@ -72,8 +72,12 @@ export async function GET(
     });
     if (response.status === 404)
       return failure(404, "not_found", "Record not found.");
-    if (response.status === 422)
+    if (response.status === 422) {
+      const body = await response.json().catch(() => null);
+      if (parts[2] === "tracking" && body?.error?.code === "empty_window")
+        return failure(422, "empty_window", "Tracking gap.");
       return failure(422, "invalid_request", "Invalid query parameters.");
+    }
     if (response.status === 503)
       return failure(503, "unavailable", "Local data unavailable.");
     if (

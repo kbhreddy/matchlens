@@ -319,21 +319,6 @@ nav button[aria-pressed="true"] {
   text-align: center;
   margin-top: 10px;
 }
-.cinema {
-  position: fixed;
-  inset: 0;
-  z-index: 2;
-  background: #071523;
-  padding: 3vh max(3vw, 50vw - 59vh);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-article:has(.cinema) {
-  backdrop-filter: none;
-  position: relative;
-  z-index: 3;
-}
 .empty {
   display: grid;
   justify-items: center;
@@ -480,27 +465,5 @@ article:has(.cinema) {
   }
   .squad {
     grid-template-columns: 1fr;
-  }
-}
-
-@media (min-width: 961px) {
-  article:has(.pitch) .pitch,
-  article:has(.pitch) .controls {
-    max-width: max(490px, calc(152vh - 670px));
-    margin: auto;
-  }
-  article:has(.pitch) .cinema .pitch,
-  article:has(.pitch) .cinema .controls {
-    width: 100%;
-    max-width: none;
-    margin: 0;
-  }
-}
-@media (max-width: 420px) {
-  .controls output {
-    font-size: 10px;
-  }
-  .controls {
-    gap: 2px;
   }
 }

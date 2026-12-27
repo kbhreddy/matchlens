@@ -24,13 +24,13 @@ TypeScript over FastAPI). The Python desktop Studio stays the reference for
 tactical accuracy. Keep the V2 CLI and JSON contracts stable and apply the
 [Big Five requirement](PROJECT_PLAN.md#permanent-competition-scope) throughout.
 
-Batch 5B is complete locally. Each subsequent batch needs separate approval.
+Batch 5C is complete locally. Each subsequent batch needs separate approval.
 
 | Order | Work | Acceptance check |
 | --- | --- | --- |
 | 5A · Complete locally | SQLite schema, idempotent imports and read-only FastAPI. | API statistics equal the Python analysis on the demos and five fixtures. |
 | 5B · Complete locally | Next.js Liquid Glass match browser over the local API. | Browse the catalogue by keyboard and touch at desktop and phone widths. Check loading, empty and error states. |
-| 5C | Web Tactical Studio with synchronized playback and seeking. | Compare positions, sample times, gaps, ball state, restarts and events with the desktop reference after seeks and frame steps. |
+| 5C · Complete locally | Web Tactical Studio with synchronized playback and seeking. | Compare positions, sample times, gaps, ball state, restarts and events with the desktop reference after seeks and frame steps. |
 | 5D | Match dashboards and directed passing networks. | Reconcile counts and edges with API evidence. Distinguish missing coverage from zero. |
 | 6A | Local broadcast import and background processing. | Verify rights and fixture, preview 60 seconds and preserve source timestamps through decode. |
 | 6B | Detect and track players and ball, calibrate the camera and review shirt numbers. | Measure detection errors, track switches, pitch error and identity coverage against manual labels. |
@@ -39,14 +39,14 @@ Batch 5B is complete locally. Each subsequent batch needs separate approval.
 
 ### V2.5 readiness checks still open
 
-Fold these into 5B and 5C or run them as their own batch: profile desktop clip
+Remaining checks before release should profile desktop clip
 loading and playback (including the event panel and dense timelines), check
 controls and layouts, verify Safari, prepare the demo and release
 documentation, and recheck V2 compatibility and data exclusions. Windows and
 Linux Studio remain unverified. Hosted CI awaits an approved push. Public
 release needs separate approval.
 
-The [CI workflow](.github/workflows/tests.yml) runs standard-library, graphics
+The [CI workflow](.github/workflows/tests.yml) runs standard-library, graphics, web
 and API jobs on synthetic data. Keep private fixture checks local. Automated
 deployment is a separate future decision. Account and saved-match features
 belong to Barça Intelligence.
@@ -100,3 +100,10 @@ untested cases separately from observed results.
 V5 explainable analysis should link each tactical claim to a timestamp,
 event or measured interval. Separate measurements from interpretation
 and withhold unsupported claims.
+
+## Final learning and interview milestone
+
+After the product work, reserve a dedicated walkthrough and mock technical
+interview. Use the [interview guide](docs/INTERVIEW.md) to trace a fixture
+from source to screen, reproduce a bug and its test, discuss limitations
+and explain the owner's decisions and contributions in their own words.

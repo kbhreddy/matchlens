@@ -29,6 +29,7 @@ from database.migrate import SCHEMA_VERSION  # noqa: E402
 from football_events import METRICS  # noqa: E402
 from tracking import TrackingError, load_koln_bayern, load_synthetic  # noqa: E402
 from tracking.idsse_events import ClipEvent, load_clip_events  # noqa: E402
+from tracking.models import PlayerProfile  # noqa: E402
 from web_replay import replay_payload  # noqa: E402
 
 # Expected failures are exercised on purpose; keep their warnings off the test output.
@@ -480,6 +481,7 @@ class TrackingTests(ApiCase):
     def test_default_window_equals_the_adapter_replay(self):
         body = self.tracking()
         clip = self.clip()
+        self.assertEqual((body["origin_us"], body["profiles"], body["restarts"]), (0, [], []))
         expected = replace(clip, frames=tuple(f for f in clip.frames
                                               if f.timestamp_us < 10_000_000))
         self.assertEqual(body["replay"], replay_payload(expected))
@@ -515,12 +517,15 @@ class TrackingTests(ApiCase):
         first = replace(clip, frames=tuple(f for f in clip.frames if f.period == 1))
         self.assertEqual(body["replay"], replay_payload(first))
         # Window seconds are relative to the period's first sample (here 1 s).
-        window = self.tracking("gap_match", start=5, seconds=1)["replay"]["frames"]
+        later = self.tracking("gap_match", start=5, seconds=1)
+        self.assertEqual((body["origin_us"], later["origin_us"]), (1_000_000, 1_000_000))
+        window = later["replay"]["frames"]
         self.assertEqual((window[0]["timestampUs"], window[0]["gapBefore"], len(window)),
                          (6_000_000, True, 25))
         self.tracking_error("gap_match", 422, "empty_window", start=3, seconds=1)
         second = self.tracking("gap_match", period=2)
         self.assertEqual({f["period"] for f in second["replay"]["frames"]}, {2})
+        self.assertEqual(second["origin_us"], 0)
         self.assertIsNone(second["window"]["next_start"])
 
     def test_no_tracking_or_unknown_period(self):
@@ -574,6 +579,27 @@ class TrackingTests(ApiCase):
         self.assertEqual((body["events_status"], body["synthetic"], body["window"]),
                          ("synchronized_clip_events", False,
                           {"period": 2, "start": 30, "seconds": 5, "next_start": 35}))
+
+    def test_dfl_profiles_and_restart_use_clip_indices_and_source_time(self):
+        clip = self.clip()
+        a, b = clip.frames[25:27]
+        player = replace(b.players[0], player_id="p1", track_id="p1", position=(4, 12))
+        profile = PlayerProfile("p1", clip.teams[0], "Test Player", "Test", "07", None)
+        dead = replace(a, ball=replace(a.ball, alive=False))
+        live = replace(b, players=(player, *b.players[1:]),
+                       ball=replace(b.ball, position=(4, 12), alive=True))
+        clip = replace(clip, frames=(dead, live), profiles=(profile,))
+        event = ClipEvent("e2", "ThrowIn", 1, 1_050_000, 1, "Throw-in", clip.teams[0], "p1")
+        with mock.patch("api.tracking.load_koln_bayern", return_value=clip), \
+                mock.patch("api.tracking.load_clip_events", return_value=(event,)):
+            body = self.tracking("dfl_match", period=1, start=1)
+        self.assertEqual(body["origin_us"], 0)
+        self.assertEqual(body["profiles"],
+                         [{"track_id": "p1", "name": "Test Player", "shirt": "07"}])
+        self.assertEqual(body["restarts"], [{"start": 0, "index": 1, "spot": [4, 12],
+                                             "label": "Throw-in", "taker": "p1"}])
+        self.assertEqual(body["events"], [asdict(event)])
+        self.assertEqual(body["replay"], replay_payload(clip))
 
     def test_dfl_tracking_survives_missing_or_rejected_events(self):
         with mock.patch("api.tracking.load_koln_bayern", return_value=self.clip()), \

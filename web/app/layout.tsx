@@ -1,4 +1,5 @@
 import "./style.css";
+import "./studio.css";
 export const metadata = {
   title: "MatchLens · Match centre",
   description: "Explore local football matches and tactical replays.",

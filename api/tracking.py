@@ -11,6 +11,7 @@ from pathlib import Path
 
 from api.errors import ApiError, not_found
 from api.settings import Settings
+from studio.restarts import find_restarts
 from tracking import TrackingError, load_koln_bayern, load_synthetic
 from tracking.idsse_events import load_clip_events
 from web_replay import replay_payload
@@ -44,7 +45,7 @@ def _synthetic(settings, location, checksum, period, start, seconds):
     selected = tuple(f for f in frames if begin <= f.timestamp_us < begin + seconds * US)
     if not selected:
         raise ApiError(422, "empty_window", "No tracking samples in this window (source gap).")
-    return replace(clip, frames=selected), None
+    return replace(clip, frames=selected), None, frames[0].timestamp_us
 
 
 def _dfl(settings, location, checksum, period, start, seconds):
@@ -52,11 +53,11 @@ def _dfl(settings, location, checksum, period, start, seconds):
     directory = _inside(settings.data_dir, location)
     clip = load_koln_bayern(directory, half=period, start=start, seconds=seconds)
     try:
-        events = [asdict(event) for event in load_clip_events(directory, clip)]
+        events = load_clip_events(directory, clip)
     except TrackingError as exc:
         log.warning("Clip events unavailable (%s)", type(exc).__name__)
         events = None
-    return clip, events
+    return clip, events, 0  # DFL timestamps are already relative to the half.
 
 
 def replay_window(settings: Settings, rows: list[dict], period: int | None, start: int,
@@ -71,8 +72,8 @@ def replay_window(settings: Settings, rows: list[dict], period: int | None, star
         raise ApiError(422, "start_out_of_range", "start is past the end of this period.")
     load = {"synthetic_json": _synthetic, "dfl_idsse": _dfl}[row["adapter"]]
     try:
-        clip, events = load(settings, row["location"], row["checksum"], row["period"], start,
-                            seconds)
+        clip, events, origin = load(settings, row["location"], row["checksum"], row["period"],
+                                    start, seconds)
         replay = replay_payload(clip)
     except (TrackingError, OSError) as exc:  # missing, changed or unreadable files
         log.warning("Tracking unavailable (%s)", type(exc).__name__)
@@ -83,6 +84,10 @@ def replay_window(settings: Settings, rows: list[dict], period: int | None, star
         window=dict(period=row["period"], start=start, seconds=seconds,
                     next_start=following if following * US < row["duration_us"] else None),
         replay=replay,
-        events=events,
+        origin_us=origin,
+        profiles=[dict(track_id=p.player_id, name=p.name, shirt=p.shirt) for p in clip.profiles],
+        restarts=[asdict(r) for r in find_restarts(clip.frames, events)]
+                 if row["adapter"] == "dfl_idsse" else [],
+        events=[asdict(event) for event in events] if events is not None else None,
         events_status="unavailable" if events is None else "synchronized_clip_events",
     )

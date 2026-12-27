@@ -296,7 +296,24 @@ class ClipEventRecord(BaseModel):
     change_us: int | None
 
 
+class TrackingProfile(BaseModel):
+    track_id: str
+    name: str
+    shirt: str
+
+
+class ClipRestart(BaseModel):
+    start: int
+    index: int
+    spot: tuple[float, float]
+    label: str
+    taker: str | None
+
+
 class Tracking(MatchProvenance):
+    origin_us: int = Field(description="Timestamp of the first sample of the entire period.")
+    profiles: list[TrackingProfile]
+    restarts: list[ClipRestart] = Field(description="Clip dead-ball intervals [start, index).")
     sequences: list[SequenceSummary]
     window: TrackingWindow
     replay: dict[str, Any] = Field(description="The web replay contract, schemaVersion 1.")
