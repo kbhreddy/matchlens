@@ -59,6 +59,12 @@ class EventQuery(Paging):
     period: int | None = Field(None, ge=1, le=5, description="5 is the penalty shootout.")
 
 
+class PassingQuery(QueryString):
+    period: int | None = Field(None, ge=1, le=4)
+    minute_from: int | None = Field(None, ge=0, le=200, description="Inclusive.")
+    minute_to: int | None = Field(None, ge=0, le=200, description="Inclusive.")
+
+
 class TrackingQuery(QueryString):
     period: int | None = Field(None, ge=1, le=MAX_ID, description="Default: first available.")
     start: int = Field(0, ge=0, le=10_000_000,
@@ -174,6 +180,7 @@ class StatLine(BaseModel):
     unknown_shot_outcomes: int | None
     passes: Passing
     assists: int | None
+    shot_assists: int | None = Field(description="Key passes to a shot; goal assists excluded.")
     counts: dict[str, int | None]
 
 
@@ -199,6 +206,46 @@ class MatchStats(MatchProvenance):
     event_coverage: EventCoverage
     warnings: list[str]
     teams: list[TeamStats]
+
+
+class NetworkPlayer(Passing):
+    player_id: int
+    name: str | None
+    shirt_number: int | None
+    position: str | None
+    starter: bool | None
+    received: int | None
+    x: float | None = Field(description="Mean open-play pass start; null below min_located.")
+    y: float | None
+    located: int
+
+
+class NetworkEdge(BaseModel):
+    sender: int
+    recipient: int
+    weight: int
+
+
+class TeamNetwork(Passing):
+    team_id: int
+    name: str
+    side: Side
+    network_passes: int | None = Field(description="Sum of edge weights.")
+    unlinked: int | None = Field(description="completed - network_passes")
+    unmapped: int | None = Field(description="Start or end location missing.")
+    unattributed: int | None = Field(description="Passer unknown.")
+    players: list[NetworkPlayer]
+    edges: list[NetworkEdge]
+
+
+class MatchPassing(MatchProvenance):
+    event_coverage: EventCoverage
+    coordinate_system: str
+    periods: list[int] = Field(description="Periods with recorded passes, ignoring filters.")
+    max_minute: int | None = Field(description="Ignoring filters.")
+    min_located: int
+    untimed: int = Field(description="Passes without a minute, excluded by a minute filter.")
+    teams: list[TeamNetwork]
 
 
 class ShotDetail(BaseModel):

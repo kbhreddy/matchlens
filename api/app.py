@@ -106,6 +106,15 @@ def match_stats(match_id: RecordId, conn: Connection):
     return _found(queries.stats(conn, match_id), "Match")
 
 
+@router.get("/matches/{match_id}/passing", response_model=models.MatchPassing)
+def match_passing(match_id: RecordId, conn: Connection,
+                  query: Annotated[models.PassingQuery, Query()]):
+    low, high = query.minute_from, query.minute_to
+    if low is not None and high is not None and low > high:
+        raise ApiError(422, "invalid_request", "minute_from must not exceed minute_to.")
+    return _found(queries.passing(conn, match_id, **query.model_dump()), "Match")
+
+
 @router.get("/matches/{match_id}/events", response_model=models.EventPage)
 def match_events(match_id: RecordId, conn: Connection,
                  query: Annotated[models.EventQuery, Query()]):

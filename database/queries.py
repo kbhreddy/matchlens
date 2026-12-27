@@ -8,11 +8,15 @@ always mean unknown.
 from collections import Counter
 from typing import Any
 
-from football_events import METRICS
+from football_events import METRICS, RESTARTS
 from models import TeamResult, match_warnings
+from passing import PassRecord, _team_report
 
 # Coverage values under which recorded counts may be reported at all.
 RECORDED = ("bounded", "partial")
+COORDINATES = "statsbomb_120x80 (attacking left to right)"
+# A player's mean pass position is shown only from this many located passes.
+MIN_LOCATED = 3
 
 # Everyone who appears for a team in a match. Event roles cover periods 1-4 only,
 # matching the Python analysis; a shootout-only appearance does not add a player.
@@ -287,7 +291,7 @@ def events(conn, match_id, *, type, team_id, player_id, period, limit, offset):
     ], "e.sequence", limit, offset)
     page["items"] = [_event_item(item) for item in page["items"]]
     return dict(_identity(row), event_coverage=row["event_coverage"],
-                coordinate_system="statsbomb_120x80 (attacking left to right)", **page)
+                coordinate_system=COORDINATES, **page)
 
 
 # Statistics
@@ -309,6 +313,16 @@ def _matching(recorded: Recorded, key: str, value: int) -> Recorded:
     return shots, passes, credits
 
 
+def _pass_figures(summary, report):
+    """Apply the coverage rule to one passing summary."""
+    completed, incomplete = report(summary["completed"]), report(summary["incomplete"])
+    return dict(
+        attempts=report(summary["attempts"]), completed=completed, incomplete=incomplete,
+        unknown=report(summary["unknown"]),
+        # A ratio implies both sides of the split, so both must be known.
+        accuracy=summary["accuracy"] if None not in (completed, incomplete) else None)
+
+
 def _line(shots, passes, credits, report) -> dict[str, Any]:
     """Statistics for one team or player from its recorded rows."""
     xg, known = 0.0, 0
@@ -320,8 +334,6 @@ def _line(shots, passes, credits, report) -> dict[str, Any]:
     unknown = sum(row["completed"] is None for row in passes)
     denominator = len(passes) - unknown
     counted = Counter(row["metric"] for row in credits if not row["is_staff"])
-    # A ratio implies both sides of the split, so both must be known.
-    split_known = None not in (report(completed), report(denominator - completed))
     return dict(
         shots=report(len(shots)),
         shot_goals=report(sum(shot["outcome"] == "Goal" for shot in shots)),
@@ -329,11 +341,11 @@ def _line(shots, passes, credits, report) -> dict[str, Any]:
         missing_xg=report(len(shots) - known),
         shots_on_target=report(sum(shot["on_target"] == 1 for shot in shots)),
         unknown_shot_outcomes=report(sum(shot["on_target"] is None for shot in shots)),
-        passes=dict(
-            attempts=report(len(passes)), completed=report(completed),
-            incomplete=report(denominator - completed), unknown=report(unknown),
-            accuracy=completed / denominator if denominator and split_known else None),
+        passes=_pass_figures(dict(
+            attempts=len(passes), completed=completed, incomplete=denominator - completed,
+            unknown=unknown, accuracy=completed / denominator if denominator else None), report),
         assists=report(sum(row["goal_assist"] == 1 for row in passes)),
+        shot_assists=report(sum(row["shot_assist"] == 1 for row in passes)),
         counts={metric: report(counted[metric]) for metric in METRICS},
     )
 
@@ -370,7 +382,7 @@ def stats(conn, match_id):
                          (match_id,))
 
         shots = recorded("e.player_id, r.outcome, r.xg, r.on_target", "shots r")
-        passes = recorded("e.player_id, r.completed, r.goal_assist", "passes r")
+        passes = recorded("e.player_id, r.completed, r.goal_assist, r.shot_assist", "passes r")
         credits = recorded("r.player_id, r.metric, r.is_staff", "event_credits r")
     squad = _rows(conn, f"""SELECT DISTINCT appearance.team_id, p.id AS player_id,
             p.source_ref, p.name
@@ -403,3 +415,87 @@ def stats(conn, match_id):
             players=players))
     return dict(_identity(row), event_coverage=coverage,
                 warnings=_warnings(row, coverage, shots), teams=teams)
+
+
+# Passing network
+
+def _location(x, y):
+    return None if x is None or y is None else (x, y)
+
+
+def _network(team, records, names, lineup, restarts, report):
+    """passing.py decides edges, totals and accuracy; this adds coverage and positions."""
+    reduced: dict[str, Any] = _team_report(team, records, names)
+
+    players = []
+    for player in reduced["players"]:
+        pid = player["player_id"]
+        entry = lineup.get(pid, {})
+        # Set pieces would drag takers to the flags and touchlines, so they do not place nodes.
+        starts = [r.start for r in records
+                  if r.player_id == pid and r.start and r.event_id not in restarts]
+        x, y = ((sum(axis) / len(starts) for axis in zip(*starts, strict=True))
+                if len(starts) >= MIN_LOCATED else (None, None))
+        players.append(dict(
+            player_id=pid, name=player["name"], shirt_number=entry.get("shirt_number"),
+            position=entry.get("position"), starter=entry.get("starter"),
+            **_pass_figures(player, report),
+            received=report(sum(r.completed is True and r.player_id is not None
+                                and r.recipient_id == pid != r.player_id for r in records)),
+            x=x, y=y, located=len(starts)))
+
+    return dict(
+        team_id=team.team_id, name=team.name, **_pass_figures(reduced, report),
+        network_passes=report(reduced["network_passes"]),
+        unlinked=report(reduced["completed"] - reduced["network_passes"]),
+        unmapped=report(reduced["unmapped"]), unattributed=report(reduced["unattributed"]),
+        players=players, edges=reduced["edges"])
+
+
+def passing(conn, match_id, *, period, minute_from, minute_to):
+    row = _match_row(conn, match_id)
+    if row is None:
+        return None
+    coverage = row["event_coverage"]
+    rows = [] if coverage not in RECORDED else _rows(conn, """SELECT e.source_ref, e.team_id,
+            e.period, e.minute, e.player_id, p.name AS player_name, r.recipient_id, e.subtype,
+            receiver.name AS recipient_name, r.outcome, r.completed, e.x, e.y, r.end_x, r.end_y
+        FROM passes r JOIN events e ON e.id = r.event_id
+        LEFT JOIN players p ON p.id = e.player_id
+        LEFT JOIN players receiver ON receiver.id = r.recipient_id
+        WHERE e.match_id = ? AND e.period <= 4 ORDER BY e.sequence""", (match_id,))
+
+    selected = [r for r in rows if period is None or r["period"] == period]
+    untimed = 0
+    if (minute_from, minute_to) != (None, None):
+        timed = [r for r in selected if r["minute"] is not None]
+        untimed = len(selected) - len(timed)
+        selected = [r for r in timed
+                    if (minute_from is None or r["minute"] >= minute_from)
+                    and (minute_to is None or r["minute"] <= minute_to)]
+
+    names = {r["player_id"]: r["player_name"] for r in selected}
+    names.update((r["recipient_id"], r["recipient_name"]) for r in selected)
+    records = [PassRecord(
+        r["source_ref"], r["team_id"], r["period"], r["minute"], r["player_id"],
+        r["recipient_id"], r["outcome"],
+        None if r["completed"] is None else bool(r["completed"]),
+        _location(r["x"], r["y"]), _location(r["end_x"], r["end_y"])) for r in selected]
+    lineup = {entry["player_id"]: entry for entry in _rows(conn,
+              "SELECT player_id, shirt_number, position, starter FROM lineups WHERE match_id = ?",
+              (match_id,))}
+
+    restarts = {r["source_ref"] for r in selected if r["subtype"] in RESTARTS}
+    teams = []
+    for side in SIDES if coverage in RECORDED else ():
+        team = TeamResult(row[f"{side}_id"], row[f"{side}_name"], row[f"{side}_score"],
+                          0, 0, 0.0, 0)  # the reducer reads only the id and name
+        own = [record for record in records if record.team_id == team.team_id]
+        network = _network(team, own, names, lineup, restarts, _reporter(coverage))
+        teams.append(dict(network, side=side))
+
+    return dict(
+        _identity(row), event_coverage=coverage, coordinate_system=COORDINATES,
+        periods=sorted({r["period"] for r in rows}),
+        max_minute=max((r["minute"] for r in rows if r["minute"] is not None), default=None),
+        min_located=MIN_LOCATED, untimed=untimed, teams=teams)

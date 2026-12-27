@@ -8,6 +8,7 @@ include = [
     "tests/test_api.py",
     "tests/test_importers.py",
     "tests/test_migrations.py",
+    "tests/test_passing_api.py",
     "tests/test_reconciliation.py",
 ]
 

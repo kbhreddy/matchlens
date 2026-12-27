@@ -100,6 +100,24 @@ class ReconciliationTests(unittest.TestCase):
                 self.assertEqual(player["shot_goals"],
                                  recorded(sum(s.outcome == "Goal" for s in own)))
 
+        network = self.get(client, f"/matches/{found['id']}/passing")
+        self.assertEqual(network["event_coverage"], coverage)
+        for team, expected, side in zip(network["teams"], passing["teams"], stats["teams"],
+                                        strict=True):
+            self.passes(team, expected, recorded)
+            for key in ("network_passes", "unmapped", "unattributed"):
+                self.assertEqual(team[key], recorded(expected[key]), key)
+            self.assertEqual(team["unlinked"],
+                             recorded(expected["completed"] - expected["network_passes"]))
+            refs = {p["player_id"]: p["source_ref"] for p in side["players"]}
+            self.assertEqual(
+                {(refs[e["sender"]], refs[e["recipient"]]): e["weight"] for e in team["edges"]},
+                {(str(e["sender"]), str(e["recipient"])): e["weight"] for e in expected["edges"]})
+            served = {refs[p["player_id"]]: p for p in team["players"]}
+            self.assertEqual(set(served), {str(p["player_id"]) for p in expected["players"]})
+            for player in expected["players"]:
+                self.passes(served[str(player["player_id"])], player, recorded)
+
         page = self.get(client, f"/matches/{found['id']}/events", limit=1)
         self.assertEqual(page["total"], len(events))
         return stats
