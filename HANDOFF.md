@@ -1,5 +1,17 @@
 # MatchLens V2.5 development handoff
 
+## Stopping point · 6B.1 complete
+
+The last implementation commit is `d3783d6` on `codex/v2.5-tactical-studio`.
+The owner approved syncing this branch to GitHub. The V2 release and
+`main` stay unchanged. Private recordings, labels and screenshots stay local.
+The local preview expires after an hour. For a fresh review, upload the
+permitted clip again and choose **Upload and analyze**.
+
+No new batch is approved. The proposed 6B.2 work covers small-ball detection,
+partial-pitch calibration and player association. See [ROADMAP.md](ROADMAP.md)
+for the validation plan.
+
 ## Batch 6B.1 follow-up · Fullscreen and kit colours
 
 Local changes from `6aec117`. The browser used to expand only the video,
@@ -45,8 +57,7 @@ The synthetic fullscreen regression passed in both engines. A full-speed
 Chrome run sampled 1,454 distinct displayed timestamps. Rendered track IDs
 and kit values agreed with the selected observations throughout. No markers
 appeared without a sample. This checks rendering separately from detector
-accuracy. Physical phones and native Safari remain untested. No public push.
-6B.2 remains proposed and needs approval.
+accuracy. Physical phones and native Safari remain untested.
 
 ## Batch 6B.1 · Seamless upload and first broadcast validation
 
