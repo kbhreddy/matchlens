@@ -50,7 +50,9 @@ gateway test verifies the byte stream. V2 and structured tracking are unchanged.
 317 Python tests, 60 web tests, Ruff, Pyright, TypeScript, production build,
 five release fixtures and both Bundesliga halves passed. Chrome and Playwright
 WebKit exercised the viewer at 1440, 1024, 768, 390 and 320 px. Chrome handled
-the original upload. Native Safari, physical phones, screen readers, hosted
+the original upload. The final Mac check found an inherited Match centre tab
+title. Route metadata now sets the Footage studio title and both engines
+passed navigation and reload checks on the rebuilt application. Native Safari, physical phones, screen readers, hosted
 CI and live provider lookup remain unverified. The combined Python suite logs
 Mac library warnings. Runtime workers use separate processes.
 

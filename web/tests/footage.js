@@ -60,6 +60,7 @@ const { chromium, webkit } = require("playwright");
     await page.goto("http://127.0.0.1:3000/");
     await page.getByRole("link", { name: "Footage studio" }).click();
     await button("Run synthetic demo").waitFor();
+    assert.equal(await page.title(), "MatchLens · Footage studio");
     await page.getByLabel("Choose footage").setInputFiles({
       name: "demo.mp4",
       mimeType: "video/mp4",

@@ -1075,7 +1075,6 @@ function locationId() {
 export default function Footage() {
   const [view, setView] = useState<{ id: string; job?: Job }>();
   useEffect(() => {
-    document.title = "MatchLens · Footage studio";
     const update = () => setView({ id: locationId() });
     update();
     window.addEventListener("hashchange", update);
