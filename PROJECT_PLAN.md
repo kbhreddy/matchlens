@@ -68,7 +68,14 @@ Batch 6A adds a separate local footage workspace. A fixture comes from
 the read-only catalogue or an explicit API-Football lookup. A worker
 decodes the selected interval, saves source presentation timestamps and
 checks them against a silent browser preview. Temporary files stay separate
-from the database. Observations and tactical export require later batches.
+from the database. Batch 6B adds optional pixel-based observations from the
+silent preview. A separate OpenCV worker keeps expensive inference off the
+request thread, checks decoded times against the ledger and leaves the
+structured tracking pipeline untouched. Each shot has anonymous tracks,
+colour groups and independent calibration checks. Browser-only shirt
+corrections stay within continuous visible intervals. The synthetic and
+upload detectors need separate evaluations. Broadcast validation remains
+open before tactical reconstruction and export.
 
 The standalone Python engine supports local event analysis, comparable match reports, spatial shot and pass maps, cumulative xG and directed player networks. [Release verification](RELEASE.md) describes how to reproduce the checks. The [roadmap](ROADMAP.md) records the individual batches.
 

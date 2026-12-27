@@ -12,11 +12,22 @@ import {
   Film,
   Gauge,
   HardDrive,
+  Layers,
+  ScanLine,
   RotateCcw,
   RotateCw,
   Trash2,
   Upload,
 } from "lucide-react";
+import { Overlay, VisionReview } from "./VisionReview";
+import {
+  sampleAt,
+  trackSpan,
+  watchPresentation,
+  type Analysis,
+  type Review,
+  type Span,
+} from "./vision";
 import "./footage.css";
 
 type Fixture = {
@@ -51,6 +62,7 @@ type Job = {
   start: number;
   error?: string;
   report?: Report;
+  vision?: boolean;
 };
 
 const api = "/api/footage";
@@ -406,11 +418,80 @@ function Importer({ open }: { open: (job: Job) => void }) {
   );
 }
 
+function useAnalysis(job: Job) {
+  const [analysis, setAnalysis] = useState<Analysis>();
+  const [attempt, start] = useState<{ method: "POST" | "DELETE" }>();
+  useEffect(() => {
+    if (!attempt && !job.vision) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll(method: "GET" | "POST" | "DELETE") {
+      try {
+        const next = await request<Analysis>("/jobs/" + job.id + "/vision", {
+          method,
+          signal,
+        });
+        if (signal.aborted) return;
+        setAnalysis(next);
+        if (next.state === "processing")
+          timer = setTimeout(() => poll("GET"), 850);
+      } catch (error) {
+        if (!signal.aborted)
+          setAnalysis({ state: "failed", error: (error as Error).message });
+      }
+    }
+    poll(attempt?.method ?? "GET");
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [job.id, job.vision, attempt]);
+  return {
+    analysis,
+    busy: analysis?.state === "processing" || (!analysis && !!(attempt || job.vision)),
+    analyze: () => {
+      setAnalysis(undefined);
+      start({ method: "POST" });
+    },
+    cancel: () => start({ method: "DELETE" }),
+  };
+}
+
 function Player({ job, report }: { job: Job; report: Report }) {
   const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     video.current?.focus({ preventScroll: true });
   }, []);
+  const { analysis, busy, analyze, cancel } = useAnalysis(job);
+  const ready = analysis?.state === "ready" ? analysis : null;
+  const [ms, setMs] = useState<number | null>(null);
+  const [show, setShow] = useState(true);
+  const [selected, setSelected] = useState<Span | null>(null);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  useEffect(() => {
+    if (ready && video.current)
+      return watchPresentation(video.current, setMs, ready.frames);
+  }, [ready]);
+  const { frame, index } = sampleAt(ready?.frames ?? [], ms);
+  function pick(id: number | null) {
+    video.current?.pause();
+    setSelected(
+      ready && id !== null ? trackSpan(ready.frames, index, id) : null,
+    );
+  }
+  const selection = {
+    frame,
+    pick,
+    reviews,
+    selected:
+      selected &&
+      frame &&
+      frame.ms >= selected.start &&
+      frame.ms <= selected.end
+        ? selected
+        : null,
+  };
   const [elapsed, setElapsed] = useState(0);
   const [failed, setFailed] = useState(false);
   function jump(seconds: number) {
@@ -424,43 +505,126 @@ function Player({ job, report }: { job: Job; report: Report }) {
   }
 
   return (
-    <section className="glass clip-player">
-      <Match fixture={job.fixture} synthetic={job.synthetic} />
-      <video
-        ref={video}
-        controls
-        playsInline
-        preload="auto"
-        aria-label={
-          job.synthetic ? "Synthetic demo preview" : "Broadcast preview"
-        }
-        src={api + "/jobs/" + job.id + "/preview"}
-        onTimeUpdate={(e) => setElapsed(e.currentTarget.currentTime)}
-        onError={() => setFailed(true)}
-      />
-      {failed && (
-        <p role="alert">
-          This browser couldn’t play the preview. Check the local service or try
-          another browser.
-        </p>
+    <>
+      <section className="glass clip-player">
+        <div className="vision-heading">
+          <Match fixture={job.fixture} synthetic={job.synthetic} />
+          {ready ? (
+            <button aria-pressed={show} onClick={() => setShow(!show)}>
+              <Layers /> Overlay
+            </button>
+          ) : busy ? (
+            <div className="vision-progress">
+              <strong role="status">Analyzing footage…</strong>
+              {analysis?.state === "processing" && (
+                <>
+                  <progress
+                    aria-label="Analysis progress"
+                    max="100"
+                    value={analysis.progress}
+                  />{" "}
+                  {analysis.progress}%
+                  <button onClick={cancel}>Cancel analysis</button>
+                </>
+              )}
+            </div>
+          ) : (
+            <button className="clip-primary" onClick={analyze}>
+              <ScanLine />
+              Analyze footage
+            </button>
+          )}
+        </div>
+        {analysis?.state === "failed" && (
+          <p role="alert">{analysis.error || "Analysis failed. Try again."}</p>
+        )}
+        <div className="vision-stage">
+          <video
+            style={{ aspectRatio: report.width + " / " + report.height }}
+            ref={video}
+            controls
+            playsInline
+            preload="auto"
+            aria-label={
+              job.synthetic ? "Synthetic demo preview" : "Broadcast preview"
+            }
+            src={api + "/jobs/" + job.id + "/preview"}
+            onTimeUpdate={(e) => setElapsed(e.currentTarget.currentTime)}
+            onError={() => setFailed(true)}
+          />
+          {ready && show && !failed && (
+            <Overlay {...selection} width={ready.width} height={ready.height} />
+          )}
+        </div>
+        {failed && (
+          <p role="alert">
+            This browser couldn’t play the preview. Check the local service or
+            try another browser.
+          </p>
+        )}
+        <div className="clip-transport">
+          <span>
+            <strong>{clock(elapsed)}</strong> /{" "}
+            {clock(report.duration_ms / 1000)}
+          </span>
+          <button aria-label="Back 5 seconds" onClick={() => jump(-5)}>
+            <RotateCcw />
+            5s
+          </button>
+          <button aria-label="Forward 5 seconds" onClick={() => jump(5)}>
+            5s
+            <RotateCw />
+          </button>
+          <span>
+            Requested {clock(job.start)} – {clock(job.start + 60)}
+          </span>
+        </div>
+        {ready ? (
+          <>
+            <div className="vision-sample">
+              {frame ? (
+                <>
+                  <strong>
+                    {frame.ms} ms · PTS {frame.pts}
+                  </strong>
+                  {frame.cut && <b>Camera cut</b>}
+                  {frame.gap && <b>Gap before frame</b>}
+                  <span>{frame.players.length} players</span>
+                  <span className={frame.ball ? "vision-ball" : ""}>
+                    {frame.ball
+                      ? "Ball score " + frame.ball.score.toFixed(2)
+                      : "Ball unknown"}
+                  </span>
+                </>
+              ) : (
+                <strong>
+                  {!ready.frames.length
+                    ? "No samples available"
+                    : "Gap or no current sample"}
+                </strong>
+              )}
+            </div>
+            <p>
+              {ready.method} · Detection scores run from 0 to 1. Accuracy is
+              unverified. Fullscreen shows the original preview.
+            </p>
+          </>
+        ) : (
+          <p>
+            Analyze this clip locally to see player and ball detections, check
+            pitch positions and review shirt numbers.
+          </p>
+        )}
+      </section>
+      {ready && (
+        <VisionReview
+          {...selection}
+          selected={selected}
+          frames={ready.frames}
+          setReviews={setReviews}
+        />
       )}
-      <div className="clip-transport">
-        <span>
-          <strong>{clock(elapsed)}</strong> / {clock(report.duration_ms / 1000)}
-        </span>
-        <button aria-label="Back 5 seconds" onClick={() => jump(-5)}>
-          <RotateCcw />
-          5s
-        </button>
-        <button aria-label="Forward 5 seconds" onClick={() => jump(5)}>
-          5s
-          <RotateCw />
-        </button>
-        <span>
-          Requested {clock(job.start)} – {clock(job.start + 60)}
-        </span>
-      </div>
-    </section>
+    </>
   );
 }
 

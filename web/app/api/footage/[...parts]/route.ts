@@ -25,10 +25,11 @@ async function forward(request: Request, context: Context) {
   const path = parts.join("/");
   const job = /^jobs\/[a-f0-9]{32}$/.test(path);
   const video = /^jobs\/[a-f0-9]{32}\/preview$/.test(path);
+  const vision = /^jobs\/[a-f0-9]{32}\/vision$/.test(path);
   if (
-    !(method === "GET" && (path === "catalogue" || job || video)) &&
-    !(method === "POST" && (path === "jobs" || path === "lookup")) &&
-    !(method === "DELETE" && job)
+    !(method === "GET" && (path === "catalogue" || job || video || vision)) &&
+    !(method === "POST" && (path === "jobs" || path === "lookup" || vision)) &&
+    !(method === "DELETE" && (job || vision))
   )
     return fail("Unknown footage resource.", 404);
   const target = new URL("http://127.0.0.1:8000/api/footage/" + path);
@@ -62,6 +63,8 @@ async function forward(request: Request, context: Context) {
     signal: AbortSignal.any([request.signal, deadline.signal]),
   };
   if (method === "POST") {
+    if (vision && Number(request.headers.get("content-length")))
+      return fail("Analysis takes no additional data.");
     const length =
       request.headers.get("content-length") ?? (request.body ? "" : "0");
     if (

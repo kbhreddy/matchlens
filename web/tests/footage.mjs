@@ -120,3 +120,19 @@ test("media seeking preserves partial responses and privacy headers", async (t) 
     416,
   );
 });
+
+test("vision uses only an existing job and a local bodyless request", async (t) => {
+  const path = "jobs/" + id + "/vision";
+  const fetch = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url.pathname, "/api/footage/" + path);
+    assert.equal(options.body, undefined);
+    return Response.json({ state: "processing", progress: 0 });
+  });
+  for (const method of ["GET", "POST", "DELETE"]) {
+    assert.equal((await call(method, path, { origin: "https://other.test" })).status, 403);
+    assert.match((await call(method, path)).headers.get("cache-control"), /no-store/);
+  }
+  assert.equal((await call("POST", path + "?demo=1")).status, 422);
+  assert.equal((await call("POST", path, { "content-length": "1" }, "x")).status, 400);
+  assert.equal(fetch.mock.callCount(), 3);
+});

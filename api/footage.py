@@ -59,6 +59,11 @@ class Job:
     task: asyncio.Task | None = None
     expiry: asyncio.TimerHandle | None = None
     result: dict = field(default_factory=dict)
+    vision: str | None = None
+
+    @property
+    def busy(self):
+        return self.state in ("queued", "processing") or self.vision == "processing"
 
     @property
     def path(self):
@@ -72,16 +77,17 @@ class Job:
             except (ValueError, OSError):
                 pass
         return dict(id=self.id, state=self.state, fixture=self.fixture, synthetic=self.synthetic,
-                    start=self.start, progress=progress, **self.result)
+                    start=self.start, progress=progress, vision=self.vision is not None,
+                    **self.result)
 
-    async def command(self, module, *args):
+    async def command(self, module, *args, timeout=120):
         env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "TEMP", "TMP") if k in os.environ}
         process = await asyncio.create_subprocess_exec(
             sys.executable, "-m", module, self.temp.name, *args, cwd=PROJECT_ROOT, env=env,
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL)
         try:
-            return await asyncio.wait_for(process.wait(), 120)
+            return await asyncio.wait_for(process.wait(), timeout)
         finally:
             if process.returncode is None:
                 try:
@@ -89,6 +95,18 @@ class Job:
                 except ProcessLookupError:
                     pass
                 await process.wait()
+
+    async def analyze(self):
+        try:
+            mode = "demo" if self.synthetic else "broadcast"
+            code = await self.command("api.vision_worker", mode, timeout=600)
+            if code or not (self.path / "vision.json").is_file():
+                raise ValueError
+            self.vision = "ready"
+        except TimeoutError:
+            self.vision = "timeout"
+        except (OSError, ValueError):
+            self.vision = "failed"
 
     async def run(self, jobs):
         self.state = "processing"
@@ -115,7 +133,11 @@ class Job:
                 previous = [j for j in jobs.values() if j.state == self.state and j is not self]
                 if len(previous) >= 6:
                     previous[0].expire(jobs)
-                self.expiry = asyncio.get_running_loop().call_later(TTL, self.expire, jobs)
+                self.expiry = asyncio.get_running_loop().call_later(TTL, self.schedule_remove, jobs)
+
+    def schedule_remove(self, jobs):
+        # A late analysis may still own a subprocess at the one-hour boundary.
+        asyncio.create_task(self.remove(jobs))
 
     def expire(self, jobs):
         jobs.pop(self.id, None)
@@ -204,7 +226,7 @@ async def submit(request: Request):
         if int(length) < 12:
             return error(MESSAGES["invalid"])
     jobs = request.app.state.jobs
-    if any(j.state in ("queued", "processing") for j in jobs.values()):
+    if any(j.busy for j in jobs.values()):
         return error("Another clip is processing. Wait for it to finish.", 409)
     job = Job(fixture, start, demo)
     jobs[job.id] = job
@@ -233,6 +255,55 @@ async def submit(request: Request):
 async def status(job_id: str, request: Request):
     job = request.app.state.jobs.get(job_id)
     return reply(job.payload()) if job else error("Preview expired or deleted.", 404)
+
+
+@router.api_route("/jobs/{job_id}/vision", methods=["GET", "POST", "DELETE"])
+async def vision(job_id: str, request: Request):
+    jobs = request.app.state.jobs
+    job: Job | None = jobs.get(job_id)
+    if not job or job.state != "ready":
+        return error("No preview available.", 404)
+    if request.method != "GET":
+        if not allowed(request):
+            return error("Use the local footage workspace.", 403)
+        if (request.headers.get("content-length", "0") != "0"
+                or "transfer-encoding" in request.headers):
+            return error("Analysis takes no additional data.")
+    if request.method == "DELETE" and job.vision == "processing" and job.task:
+        task = job.task
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        if job.task is task and job.vision == "processing":
+            job.vision = "cancelled"
+            (job.path / "vision.json").unlink(missing_ok=True)
+    if request.method == "POST":
+        if not find_spec("cv2") or not find_spec("numpy"):
+            return error("Install the local video dependencies.", 503)
+        if not job.synthetic and not (PROJECT_ROOT / "data/local/models/yolox.onnx").is_file():
+            return error("Install the local YOLOX model as described in the README.", 503)
+        if job.vision in (None, "failed", "timeout", "cancelled"):
+            if any(j.busy for j in jobs.values()):
+                return error("Another job is processing. Try again shortly.", 409)
+            (job.path / "vision-progress.txt").unlink(missing_ok=True)
+            job.vision = "processing"
+            job.task = asyncio.create_task(job.analyze())
+    if job.vision == "ready":
+        return FileResponse(job.path / "vision.json", media_type="application/json",
+                            headers=HEADERS)
+    if job.vision == "processing":
+        try:
+            progress = int((job.path / "vision-progress.txt").read_text())
+        except (OSError, ValueError):
+            progress = 0
+        return reply(dict(state="processing", progress=progress), 202)
+    if job.vision == "failed":
+        return reply(dict(state="failed", error="Analysis failed. Check the model and clip."))
+    if job.vision == "timeout":
+        return reply(dict(state="failed", error="Analysis exceeded 10 minutes. "
+                          "Try a shorter clip. Your preview is still available."))
+    if job.vision == "cancelled":
+        return reply(dict(state="cancelled"))
+    return error("Start analysis first.", 404)
 
 
 @router.delete("/jobs/{job_id}")

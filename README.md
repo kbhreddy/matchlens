@@ -488,6 +488,57 @@ usage rights. The server verifies competition and season against provider
 metadata. You verify that the pixels belong to that fixture and that you may
 process them. A club name alone is insufficient. Cup matches are excluded.
 
+### Computer vision review
+
+Once a preview loads, choose **Analyze footage**. The fictional demo uses
+OpenCV to locate the drawn shirts and ball in the decoded pixels. It needs
+no weights. Uploaded files use a different detector. Install the
+[OpenCV Zoo YOLOX 2022nov model](https://github.com/opencv/opencv_zoo/tree/main/models/object_detection_yolox)
+once on the API machine for upload analysis. From the project root run
+
+```sh
+mkdir -p data/local/models
+curl -fL https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/object_detection_yolox/object_detection_yolox_2022nov.onnx -o data/local/models/yolox.onnx
+```
+
+The worker checks the SHA-256 digest in `api/detection.py` before loading
+weights. Model files stay outside Git. Only the local silent preview and its
+source timestamps enter the vision worker. A run processes every frame and
+may take several minutes. **Cancel analysis** keeps the preview. A ten-minute
+timeout frees the worker for another job. Analysis expires with the preview.
+
+- Toggle **Overlay** or seek to check the video and pitch map together.
+  Native fullscreen shows only the video. Unobserved players and balls are
+  omitted. Scores measure detector confidence or visual fit. They do not
+  tell you how often the system is correct.
+- The map estimates foot positions on a nominal 105 × 68 m pitch. It needs
+  a wide view showing both touchlines, both penalty areas, halfway and
+  the centre circle. Expect missing calibration on tighter broadcast shots.
+  Ball height is unknown, so the ball appears only on the source image.
+- Select a player or choose a visible track. Review a possible shirt reading,
+  check the time range in preview milliseconds and choose **Confirm shirt**.
+  A correction covers one uninterrupted appearance and clears on reload.
+  Track IDs are temporary. Shirt colours can switch groups between shots.
+  Similar kits, officials, small objects, camera changes and occlusion can
+  cause errors. Treat all uploads as experimental.
+
+For the synthetic benchmark, run the following in an activated Python
+environment. This uses a fresh temporary directory for the fictional video.
+
+```sh
+job=$(mktemp -d)
+python -m api.demo_video "$job"
+python -m api.video_worker "$job" 0
+python -m api.vision_worker "$job" demo
+PYTHONPATH=. python tests/vision_metrics.py "$job/vision.json"
+```
+
+To compare the installed upload model on the same fictional pixels, run
+`python -m api.vision_worker "$job" broadcast` and repeat the scoring command.
+Remove the temporary benchmark directory when done. These manual benchmark
+files are independent of the automatic preview expiry. See the
+[handoff](HANDOFF.md) for measured limits and the outstanding real-clip trial.
+
 ### Optional API-Football lookup
 
 Use a local fixture or set `API_FOOTBALL_KEY` in the **Python server environment**
@@ -530,9 +581,9 @@ processing. The six latest successful previews and their frame timing files
 expire after an hour, on deletion or normal API shutdown. A forced process
 kill can leave temporary files behind. Jobs are local to the running process.
 The database API at `/api/v1` remains read-only. The separate `/api/footage`
-routes support import, polling, byte-range playback and deletion. Run
+routes support import, analysis, polling, playback and deletion. Run
 `node tests/footage.js` from `web/` with both services running for a browser
-check. Player detection, tactical reconstruction and export remain future work.
+check. Tactical reconstruction and video export remain future work.
 
 ## Offline browser preview
 

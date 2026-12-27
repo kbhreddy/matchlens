@@ -84,11 +84,8 @@ def player(draw, x, y, kit, stride, skin):
     draw.circle((x, y - 21 * scale), 2.3 * scale, fill="#272126")
 
 
-def render(base, second):
-    image = base.copy()
-    draw = ImageDraw.Draw(image)
-    draw.text((199, 26), f"00:{int(second):02}", fill="#b7dadb",
-              font=ImageFont.load_default(size=14))
+def labels(second):
+    """Fictional foot points and ball centre for rendering and offline scoring only."""
     positions = []
     for side in (0, 1):
         for i, (x, y) in enumerate(FORMATION):
@@ -97,18 +94,27 @@ def render(base, second):
             x += (1 if not i else 7) * math.sin(second * 0.35 + i / 8)
             y += 4 * math.cos(second * 0.52 + i + side)
             positions.append(project(x, y))
-    for i, (x, y) in sorted(enumerate(positions), key=lambda item: item[1][1]):
-        kit = "#fffaf0" if i < 11 else "#ff6741"
-        if not i % 11:
-            kit = "#f4e550"
-        player(draw, x, y, kit, math.sin(9 * second + i), "#995949" if i % 3 else "#eab68c")
     route = (6, 5, 8, 9, 7, 10, 7, 6, 3, 2)
     slot = int(second // 3)
     mix = min(1, max(0, second % 3 - 1.6))
     a, b = (positions[route[j % len(route)]] for j in (slot, slot + 1))
     bx, by = (round(u + (v - u) * mix) for u, v in zip(a, b, strict=True))
-    draw.circle((bx + 7, by), 4, fill="white", outline="#203042")
-    draw.circle((bx + 7, by - 1), 1, fill="#203042")
+    return positions, (bx + 7, by)
+
+
+def render(base, second):
+    image = base.copy()
+    draw = ImageDraw.Draw(image)
+    draw.text((199, 26), f"00:{int(second):02}", fill="#b7dadb",
+              font=ImageFont.load_default(size=14))
+    positions, (bx, by) = labels(second)
+    for i, (x, y) in sorted(enumerate(positions), key=lambda item: item[1][1]):
+        kit = "#fffaf0" if i < 11 else "#ff6741"
+        if not i % 11:
+            kit = "#f4e550"
+        player(draw, x, y, kit, math.sin(9 * second + i), "#995949" if i % 3 else "#eab68c")
+    draw.circle((bx, by), 4, fill="white", outline="#203042")
+    draw.circle((bx, by - 1), 1, fill="#203042")
     return image
 
 

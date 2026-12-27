@@ -10,9 +10,10 @@ MatchLens lets someone inspect a football match and connect an event to
 where the players were on the pitch. I chose to keep timing and data
 quality visible. In the web Studio you can step through a recorded corner,
 compare the event timestamp to the restart and inspect a player's motion.
-Tactical Studio uses structured data. Footage studio already decodes a
-local clip and verifies its timestamps. Inferring player movement from that
-clip is a separate computer vision problem.
+Tactical Studio uses structured data. Footage studio decodes a
+local clip and estimates visible player and ball locations from pixels.
+I can demonstrate the workflow on a fictional clip. Results from real
+broadcasts still need validation.
 
 Describe which choices you made yourself, where coding agents contributed,
 what you checked and which reviewer findings changed the implementation.
@@ -57,6 +58,29 @@ its own evaluation.
 Practise tracing `web/app/footage/page.tsx` through the local proxy to
 `api/footage.py`, `api/fixtures.py` and `api/video_worker.py`. Distinguish
 your product decisions, the agents' implementation and Claude's review.
+
+## From an image to a point on the pitch
+
+Choose **Analyze footage**, seek to five seconds and select a player.
+
+- **Detection and tracking.** The upload model finds people and possible
+  sports balls. A short motion history helps link consecutive detections.
+  The viewer emits only observations. A missing ball stays unknown.
+  A track ID does not establish a player's name. The reviewer can confirm
+  a shirt number for one visible interval.
+- **Geometry.** A homography maps points on one plane to another. Pitch
+  markings constrain the camera transform. Approximate the player's ground
+  contact at the bottom centre of the box. A ball in flight violates the
+  ground-plane assumption, so projecting it could produce a false position.
+- **Timing.** The preview starts at zero. A frame's original timestamp and
+  time base link it back to the source. Claude identified a rounding mismatch
+  at 500.5 ms and a risk of carrying identities across similar-looking cuts.
+  Explain how tests now cover both.
+- **Evidence.** The demo's detector knows what the artificial sprites look
+  like. The general upload detector missed every ball on that same animation.
+  Neither result predicts real-match performance. Explain how to annotate a
+  separate permitted shot, count false positives, misses and ID switches,
+  and measure projection error on points excluded from the camera fit.
 
 ## Match analytics and passing networks
 

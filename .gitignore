@@ -44,3 +44,4 @@ web/next-env.d.ts
 *.m4v
 *.webm
 *.mkv
+*.onnx

@@ -171,3 +171,91 @@ class FootageCase(unittest.TestCase):
             _, status = self.finish(self.post(self.params, b"broken example"))
             self.assertEqual(status["state"], "failed")
         self.assertLessEqual(len(self.app.state.jobs), 6)
+
+    @unittest.skipUnless(find_spec("cv2") and find_spec("av") and find_spec("PIL"),
+                         "video dependencies missing")
+    def test_vision_lifecycle_and_timestamps(self):
+        from api.demo_video import generate
+
+        clip = self.root / "fictional.mp4"
+        generate(clip, seconds=1)
+        path, status = self.finish(self.post(self.params, clip.read_bytes()))
+        job = self.app.state.jobs[status["id"]]
+        url = path + "/vision"
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.assertEqual(self.client.post(url, headers=HEADERS, content=b"file").status_code, 422)
+        with patch("api.footage.PROJECT_ROOT", self.root):
+            self.assertEqual(self.client.post(url, headers=HEADERS).status_code, 503)
+        # The test clip is generated locally. A client cannot select this mode.
+        job.synthetic = True
+        self.assertEqual(self.client.post(url, headers=HEADERS).status_code, 202)
+        for _ in range(180):
+            result = self.client.get(url)
+            if result.status_code != 202:
+                break
+            time.sleep(0.05)
+        self.assertEqual(result.status_code, 200)
+        self.assertIn("no-store", result.headers["cache-control"])
+        frames = result.json()["frames"]
+        ledger = json.loads((job.path / "frames.json").read_text())
+        self.assertEqual([f["pts"] for f in frames], ledger["pts"])
+        self.assertEqual([f["ms"] for f in frames], list(range(0, 1000, 50)))
+        self.assertTrue(all(f["calibrated"] and f["ball"] for f in frames))
+        self.assertTrue(all(len(f["players"]) >= 20 for f in frames))
+        self.client.delete(path, headers=HEADERS)
+        self.assertFalse(job.path.exists())
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_vision_timeout_cancel_and_retry_keep_preview(self):
+        import asyncio
+
+        from api.footage import Job
+
+        job = Job(fixtures.DEMO, 0, True, state="ready")
+        self.app.state.jobs[job.id] = job
+        path = ROOT + "/jobs/" + job.id + "/vision"
+
+        async def slow(*args, **kwargs):
+            await asyncio.sleep(60)
+
+        with patch("api.footage.find_spec", return_value=True), patch.object(Job, "command", slow):
+            self.assertEqual(self.client.post(path, headers=HEADERS).status_code, 202)
+            self.assertEqual(self.client.delete(path).status_code, 403)
+            self.assertEqual(self.client.delete(path, headers=HEADERS).json()["state"], "cancelled")
+            self.assertFalse(job.busy)
+            self.assertTrue(job.path.exists())
+        with patch("api.footage.find_spec", return_value=True), patch.object(
+            Job, "command", side_effect=TimeoutError
+        ):
+            self.assertEqual(self.client.post(path, headers=HEADERS).status_code, 202)
+            self.assertIn("10 minutes", self.client.get(path).json()["error"])
+            self.assertFalse(job.busy)
+            self.assertTrue(job.path.exists())
+
+    @unittest.skipUnless(find_spec("cv2") and find_spec("av") and find_spec("PIL")
+                         and (Path(__file__).parents[1] / "data/local/models/yolox.onnx").is_file(),
+                         "optional local YOLOX weights and video dependencies required")
+    def test_uploaded_pixels_use_the_network_even_for_generated_content(self):
+        from api.demo_video import generate
+
+        clip = self.root / "fictional.mp4"
+        generate(clip, seconds=2)
+        path, status = self.finish(self.post(self.params.replace("start=0", "start=1"),
+                                             clip.read_bytes()))
+        self.assertFalse(status["synthetic"])
+        url = path + "/vision"
+        self.assertEqual(self.client.post(url, headers=HEADERS).status_code, 202)
+        for _ in range(600):
+            result = self.client.get(url)
+            if result.status_code != 202:
+                break
+            time.sleep(0.05)
+        data = result.json()
+        self.assertEqual(data["state"], "ready", data.get("error"))
+        self.assertEqual(data["method"], "YOLOX + OpenCV")
+        frames = data["frames"]
+        self.assertEqual(len(frames), 20)
+        self.assertEqual(frames[0]["pts"], status["report"]["first_pts"])
+        self.assertEqual(frames[0]["ms"], 0)
+        self.assertTrue(any(f["players"] for f in frames))

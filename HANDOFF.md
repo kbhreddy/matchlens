@@ -1,5 +1,62 @@
 # MatchLens V2.5 development handoff
 
+## Batch 6B · Local computer vision prototype
+
+Implemented locally from `9da3ca6`. Open [Footage studio](README.md#computer-vision-review),
+run the synthetic demo and choose **Analyze footage**. See the two distinct
+methods below. Uploaded video analysis requires the pinned local model.
+No data migration, V2 CLI or structured tracking changes. No publication.
+
+- `api/vision_worker.py` joins decoded preview frames to source timestamps.
+  `api/detection.py` detects people and balls, groups kits by colour and
+  associates temporary tracks. Predictions can help match detections but
+  are never displayed as observations. A missing detection stays absent.
+- `api/pitch_vision.py` estimates a new ground-plane homography per frame.
+  Missing markings suppress the map. Only the video shows the ball because
+  its height is unknown. The pitch is nominally 105 × 68 m.
+- `api/footage.py` owns analysis cancellation, timeout and deletion.
+  `web/app/footage/` synchronizes the overlay and pitch map with presentation
+  time. A selection pauses playback. OCR is tentative. One confirmation
+  per visible track segment is stored in the tab and lost on reload.
+
+Two specialists implemented projection and browser review. Claude Code
+(Opus 5.5) independently reviewed scoped source. Fixed similar-colour cut
+handling, half-millisecond rounding, per-shot kit wording and cancellation
+with a distinct timeout. The 6A encoder already checks zero-based timestamps.
+Cuts remain heuristic. Similar viewpoints can still confuse identities.
+
+**Local evidence.** On one fictional 60-second, 1,200-frame clip, match
+detected foot points to generated labels one-to-one within 8 px and ball
+centres within 5 px. The detector never receives those labels.
+
+| Method on the same animation | Player precision / recall | Ball hits | Track switches | Changed ID after absence |
+| --- | --- | --- | --- | --- |
+| OpenCV demo segmentation | 99.91% / 99.91% | 1,200 of 1,200 | 1 | 1 of 9 |
+| Upload model (YOLOX) | 99.06% / 83.76% | 0 of 1,200 | 189 | 120 of 959 |
+
+The upload model produced zero ball detections, so its ball precision is
+undefined on the animation. Both methods calibrated all 1,200 frames.
+A separate synthetic camera check over 126 transforms measured 0.128 m
+mean error on 728 visible held-out landmarks. These are synthetic results.
+They establish no real broadcast accuracy. Nine rendered digit examples
+passed the OCR test. The fictional shirts contain no authentic numbers.
+
+Local checks passed with 305 Python tests including the optional local model,
+51 web tests, Ruff, Pyright, TypeScript, production build and five release
+fixtures. The combined Mac test process logs duplicate native library warnings.
+Production decoding and analysis use separate processes. Chrome and Playwright
+WebKit passed at 1440, 1024, 768, 390 and 320 px, including seek and overlay
+checks. Both passed synthetic cancellation, retry and deletion. Existing
+Bundesliga tests passed both halves, timing, restarts and jersey counts.
+Screenshots are in ignored `reports/6b/`. No native Safari, physical phone,
+screen reader, hosted CI or live API-Football validation in this batch.
+
+**Next.** Obtain one authorized wide shot from a verified top-five league
+match. Compare upload results with manual labels, especially small-ball
+misses, partial views, pitch scale and shirt visibility. Do this before
+assuming that inferred passes or movement totals are trustworthy. Batch 6C
+and any GitHub push require separate approval.
+
 ## Batch 6A · Local broadcast footage processing
 
 Implemented locally from baseline `15fb366`. [Footage studio](README.md#footage-studio)
@@ -35,7 +92,7 @@ No eligible licensed broadcast or API-Football key was available. Real
 footage, live API access, physical phones, native screen readers and hosted
 CI remain unverified. The optional lookup was tested with mocked responses.
 Before relying on real footage, verify a permitted 60-second wide shot and
-its source timing. Batch 6B and publication each need separate approval.
+its source timing. See the 6B update above for the current status.
 
 ## Batch 5D.1 · Analytics refinement
 
@@ -434,6 +491,7 @@ match before rendering. The pinned adapter is in tracking/idsse.py.
 
 ## Next milestone
 
-Batch 6B (detection, tracking and pitch calibration) is next and requires approval. See the
+Validate 6B on a permitted broadcast before Batch 6C (analysis and tactical export).
+Approval for 6C is pending. See the
 [web-first plan](ROADMAP.md#v25-status-and-web-first-plan), which also lists
 the V2.5 readiness checks that are still open.

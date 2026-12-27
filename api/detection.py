@@ -1,0 +1,216 @@
+"""Pixel-only observations. Network confidence and visual fit are not accuracy measures."""
+
+from functools import lru_cache
+from hashlib import file_digest
+from math import hypot
+from pathlib import Path
+
+import cv2 as cv
+import numpy as np
+
+MODEL = Path(__file__).resolve().parents[1] / "data/local/models/yolox.onnx"
+DIGEST = "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
+
+
+class YoloX:
+    """OpenCV Zoo YOLOX 2022nov, COCO people and sports balls, RGB letterbox."""
+
+    def __init__(self):
+        with MODEL.open("rb") as f:
+            if file_digest(f, "sha256").hexdigest() != DIGEST:
+                raise ValueError("Unexpected detector")
+        self.net = cv.dnn.readNetFromONNX(str(MODEL))
+        grids, strides = [], []
+        for stride in (8, 16, 32):
+            size = 640 // stride
+            grids.append(np.indices((size, size))[::-1].reshape(2, -1).T)
+            strides.extend([stride] * size**2)
+        self.grid = np.vstack(grids)
+        self.stride = np.array(strides)[:, None]
+
+    def detect(self, bgr):
+        height, width = bgr.shape[:2]
+        scale = 640 / max(width, height)
+        resized = cv.resize(bgr, (max(1, int(width * scale)), max(1, int(height * scale))))
+        padded = np.full((640, 640, 3), 114, np.uint8)
+        padded[: resized.shape[0], : resized.shape[1]] = resized
+        self.net.setInput(cv.dnn.blobFromImage(padded, swapRB=True))
+        raw = self.net.forward()[0]
+        scores = raw[:, 4:5] * raw[:, [5, 37]]
+        out = []
+        for k, threshold in enumerate((0.28, 0.18)):
+            selected = scores[:, k] >= threshold
+            pred = raw[selected]
+            strides = self.stride[selected] / scale
+            centres = (pred[:, :2] + self.grid[selected]) * strides
+            sizes = np.exp(pred[:, 2:4]) * strides
+            boxes = np.hstack((centres - sizes / 2, sizes)).round().astype(int)
+            conf = scores[selected, k].tolist()
+            keep = cv.dnn.NMSBoxes(boxes.tolist(), conf, threshold, 0.45)
+            group = []
+            for i in keep[:50]:
+                x, y, w, h = boxes[i].tolist()
+                x1, y1 = max(0, x), max(0, y)
+                x2, y2 = min(x + w, width), min(y + h, height)
+                if x2 > x1 and y2 > y1:
+                    group.append((x1, y1, x2 - x1, y2 - y1, round(conf[i], 3)))
+            out.append(group)
+        return out
+
+
+def _components(mask):
+    return cv.connectedComponentsWithStats(mask)[2][1:].tolist()
+
+
+def graphic_players(hsv):
+    """Compact kit regions for the stylised demo, whose sprites aren't real people."""
+    white = cv.inRange(hsv, (0, 0, 180), (179, 90, 255))
+    warm = cv.inRange(hsv, (0, 92, 154), (34, 255, 255)) | cv.inRange(
+        hsv, (167, 92, 154), (179, 255, 255)
+    )
+    boxes = []
+    for mask in (white, warm):
+        torso = cv.morphologyEx(mask, cv.MORPH_OPEN, np.ones((4, 4), np.uint8))
+        for x, y, w, h, area in _components(torso):
+            if 6 <= w <= 15 and 6 <= h <= 14 and area >= 33:
+                # Approximate the upright figure from its visible shirt.
+                size = round(15 + y / 80)
+                boxes.append(
+                    (x + w // 2 - 7, y - 6, 12, size + 6, round(min(0.95, area / (w * h)), 3))
+                )
+    return boxes
+
+
+@lru_cache(maxsize=1)
+def _ball_pattern():
+    # A bright round panel with a dark seam and rim in the animated sample.
+    y, x = np.mgrid[-4:5, -4:5]
+    r = x**2 + y**2
+    template = np.where(r < 13, 235, np.where(r <= 20, 50, 101)).astype("uint8")
+    template[x**2 + (y + 1) ** 2 <= 1] = 50
+    return template
+
+
+def graphic_ball(bgr):
+    gray = cv.cvtColor(bgr, cv.COLOR_BGR2GRAY)
+    match = cv.matchTemplate(gray, _ball_pattern(), cv.TM_CCOEFF_NORMED)
+    _, best, _, (x, y) = cv.minMaxLoc(match)
+    if best < 0.8:
+        return []
+    return [(x, y, 8, 8, round(best, 3))]
+
+
+def _normal(mask):
+    x, y, w, h = cv.boundingRect(mask)
+    return cv.resize(mask[y : y + h, x : x + w], (16, 24), interpolation=cv.INTER_NEAREST) > 0
+
+
+@lru_cache(maxsize=1)
+def _glyphs():
+    glyphs = []
+    for font in (cv.FONT_HERSHEY_SIMPLEX, cv.FONT_HERSHEY_DUPLEX):
+        for thick in (2, 3):
+            for digit in range(10):
+                img = np.zeros((40, 32), np.uint8)
+                cv.putText(img, str(digit), (3, 32), font, 1.2, 255, thick)
+                glyphs.append(_normal(img))
+    return np.array(glyphs)
+
+
+def shirt_number(torso):
+    """Return a tentative one/two-digit reading only on sufficiently resolved patches."""
+    height, width = torso.shape[:2]
+    if height < 18 or width < 12:
+        return None
+    gray = cv.cvtColor(torso, cv.COLOR_BGR2GRAY)
+    if np.ptp(gray) < 75:
+        return None
+    _, mask = cv.threshold(gray, 0, 255, cv.THRESH_BINARY | cv.THRESH_OTSU)
+    if np.mean(mask) > 127:
+        mask = cv.bitwise_not(mask)
+    digits = sorted(
+        (x, y, w, h)
+        for x, y, w, h, a in _components(mask)
+        if h >= max(12, 0.42 * height) and w >= 3 and a > 25
+    )
+    if not 1 <= len(digits) <= 2:
+        return None
+    result = 0
+    for x, y, w, h in digits:
+        if x == 0 or y == 0 or x + w == width or y + h == height or w > h:
+            return None
+        glyph = _normal(mask[y : y + h, x : x + w])
+        delta = np.mean(_glyphs() != glyph, axis=(1, 2)).reshape(-1, 10).min(axis=0)
+        first, second = np.argsort(delta)[:2]
+        if delta[first] > 0.13 or delta[second] - delta[first] < 0.035:
+            return None
+        result = 10 * result + int(first)
+    return result or None
+
+
+class Kits:
+    """Freeze the two best-supported distinct shirt colours within a shot."""
+
+    def __init__(self):
+        self.centres = None
+
+    def classify(self, colours):
+        if not colours:
+            return []
+        samples = np.array(colours, dtype=float)
+        if self.centres is None and len(samples) >= 6:
+            distance = np.linalg.norm(samples[:, None] - samples, axis=2)
+            modes = []
+            for i in np.argsort(-(distance < 55).sum(axis=1)):
+                if (distance[i] < 55).sum() < 3:
+                    break
+                if not modes or distance[modes[0], i] > 98:
+                    modes.append(i)
+                if len(modes) == 2:
+                    self.centres = samples[modes]
+                    break
+        if self.centres is None:
+            return [None] * len(samples)
+        distances = np.linalg.norm(samples[:, None] - self.centres, axis=2)
+        return [
+            "AB"[int(np.argmin(d))] if min(d) < 78 and abs(d[0] - d[1]) > 30 else None
+            for d in distances
+        ]
+
+
+class Tracks:
+    """One-to-one association with short velocity memory. Never emit a prediction."""
+
+    def __init__(self):
+        self.last = {}
+        self.counter = 0
+
+    def update(self, players, ms):
+        self.last = {i: row for i, row in self.last.items() if ms - row[0] <= 400}
+        choices = []
+        for j, p in enumerate(players):
+            for i, (t, x, y, vx, vy, team, height) in self.last.items():
+                if (team and p["team"] and p["team"] != team) or not 0.5 < p["h"] / height < 2:
+                    continue
+                dt = ms - t
+                d = hypot(p["x"] - x - vx * dt, p["y"] - y - vy * dt)
+                radius = max(6, height * (0.36 + 0.002 * dt))
+                if d <= radius:
+                    choices.append((d / radius, j, i))
+        used = set()
+        for _, j, i in sorted(choices):
+            if i not in used and "id" not in players[j]:
+                players[j]["id"] = i
+                used.add(i)
+        for p in players:
+            vx = vy = 0.0
+            team = p["team"]
+            if "id" not in p:
+                self.counter += 1
+                p["id"] = self.counter
+            else:
+                t, x, y, dx, dy, old, _ = self.last[p["id"]]
+                vx = 0.6 * dx + 0.4 * (p["x"] - x) / (ms - t)
+                vy = 0.6 * dy + 0.4 * (p["y"] - y) / (ms - t)
+                team = team or old
+            self.last[p["id"]] = (ms, p["x"], p["y"], vx, vy, team, p["h"])

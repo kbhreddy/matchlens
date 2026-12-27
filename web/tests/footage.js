@@ -38,6 +38,24 @@ const { chromium, webkit } = require("playwright");
     await page.waitForFunction(
       () => document.querySelector("video").currentTime === 5,
     );
+    await button("Analyze footage").click();
+    await button("Cancel analysis").click();
+    await button("Analyze footage").click();
+    await page.waitForFunction(
+      () => document.querySelector(".vision-sample")?.textContent.includes("5000 ms"),
+      null,
+      { timeout: 120000 },
+    );
+    assert.ok(await page.locator(".vision-map [data-track]").count() >= 20);
+    assert.equal(await page.locator(".vision-overlay .vision-ball").count(), 1);
+    await button("Overlay").click();
+    assert.equal(await page.locator(".vision-overlay").count(), 0);
+    await button("Overlay").click();
+    await page.getByLabel("Player track").selectOption({ index: 1 });
+    await page.getByLabel("Shirt number").fill("24");
+    await button("Confirm shirt").click();
+    await page.getByText(/Confirmed #24/).waitFor();
+    await button("Clear review").click();
     for (const width of [1440, 1024, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 920 });
       assert.ok(
@@ -50,7 +68,7 @@ const { chromium, webkit } = require("playwright");
     await button("Confirm delete").click();
     await button("Run synthetic demo").waitFor();
     assert.deepEqual(errors, []);
-    console.log("Synthetic import, playback, layout and deletion passed.");
+    console.log("Synthetic import, analysis, shirt review, layout and deletion passed.");
   } finally {
     await browser.close();
   }
