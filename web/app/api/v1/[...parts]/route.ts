@@ -19,6 +19,7 @@ const catalogue = new Map([
 const sections = new Map([
   ["stats", []],
   ["lineups", []],
+  ["passing", ["period", "minute_from", "minute_to"]],
   ["tracking", ["period", "start", "seconds"]],
   ["events", [...paging, "type", "team_id", "player_id", "period"]],
 ]);

@@ -26,20 +26,101 @@ export type Lineups = {
     }[];
   }[];
 };
-export type Stats = {
-  teams: {
-    name: string;
-    missing_xg: number | null;
-    unknown_shot_outcomes: number | null;
-    shots: number | null;
-    shots_on_target: number | null;
+export type StatLine = {
+  shots: number | null;
+  shot_goals: number | null;
+  xg: number | null;
+  missing_xg: number | null;
+  shots_on_target: number | null;
+  unknown_shot_outcomes: number | null;
+  assists: number | null;
+  shot_assists: number | null;
+  passes: {
+    attempts: number | null;
+    completed: number | null;
+    incomplete: number | null;
+    unknown: number | null;
+    accuracy: number | null;
+  };
+  counts: Record<string, number | null>;
+};
+export type PlayerStats = StatLine & {
+  player_id: number;
+  name: string | null;
+};
+export type TeamStats = StatLine & {
+  team_id: number;
+  name: string;
+  side: "home" | "away";
+  official_goals: number | null;
+  players: PlayerStats[];
+};
+export type Stats = { warnings: string[]; teams: TeamStats[] };
+export type MatchEvent = {
+  id: number;
+  source_index: number | null;
+  period: number;
+  minute: number | null;
+  second: number | null;
+  type: string;
+  subtype: string | null;
+  team: Named | null;
+  player: Named | null;
+  x: number | null;
+  y: number | null;
+  shot: {
+    outcome: string;
     xg: number | null;
-    passes: {
-      unknown: number | null;
-      completed: number | null;
-      attempts: number | null;
-    };
-  }[];
+    on_target: boolean | null;
+  } | null;
+  substitution: { player_on: Named | null } | null;
+  card: {
+    card: string;
+    staff_name: string | null;
+    duplicate_of: string | null;
+  } | null;
+};
+export type EventPage = { items: MatchEvent[]; total: number };
+export type Edge = { sender: number; recipient: number; weight: number };
+export type PassPlayer = {
+  player_id: number;
+  name: string | null;
+  shirt_number: number | null;
+  position: string | null;
+  starter: boolean | null;
+  attempts: number | null;
+  completed: number | null;
+  incomplete: number | null;
+  unknown: number | null;
+  accuracy: number | null;
+  received: number | null;
+  x: number | null;
+  y: number | null;
+  located: number;
+};
+export type PassTeam = {
+  team_id: number;
+  name: string;
+  side: "home" | "away";
+  attempts: number | null;
+  completed: number | null;
+  incomplete: number | null;
+  unknown: number | null;
+  accuracy: number | null;
+  network_passes: number | null;
+  unlinked: number | null;
+  unmapped: number | null;
+  unattributed: number | null;
+  players: PassPlayer[];
+  edges: Edge[];
+};
+export type Passing = {
+  event_coverage: string;
+  periods: number[];
+  max_minute: number | null;
+  min_located: number;
+  untimed: number;
+  teams: PassTeam[];
 };
 type Point = { x: number | null; y: number | null };
 export type Clip = {

@@ -1,0 +1,524 @@
+/* Match analytics views. Home is mint, away amber, with shape or dash as a second cue. */
+.home {
+  --team: var(--mint);
+}
+.away {
+  --team: #ffc271;
+}
+article nav {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  column-gap: 16px;
+}
+article h3 {
+  font-size: 15px;
+  margin: 0 0 10px;
+}
+.group {
+  margin-top: 26px;
+}
+.warn {
+  color: #ffdb7b;
+  font-size: 13px;
+  text-align: center;
+  margin: 10px 0;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+.filters .segments {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.filters button {
+  font-size: 13px;
+  min-height: 34px;
+}
+.filters > button,
+.minutes button {
+  border: var(--edge);
+}
+.minutes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.minutes label {
+  flex: none;
+  height: 36px;
+  padding: 0 10px;
+}
+.minutes label input {
+  width: 52px;
+  flex: none;
+}
+.minutes small {
+  flex-basis: 100%;
+  justify-content: center;
+  color: var(--dim);
+}
+
+/* Coverage and definition lists */
+.coverage,
+.panel dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.coverage div,
+.panel dl div {
+  border-top: var(--edge);
+  padding-top: 8px;
+}
+dt {
+  color: var(--dim);
+  font-size: 12px;
+}
+dd {
+  margin: 3px 0 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+dd::first-letter {
+  text-transform: uppercase;
+}
+
+/* Comparisons */
+.teamKey {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 16px;
+  font-weight: 600;
+}
+.teamKey span:last-child {
+  text-align: right;
+}
+.teamKey i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 7px;
+  background: var(--team);
+}
+.teamKey .away i {
+  border-radius: 1px;
+}
+.stat {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 5px 10px;
+  padding: 11px 6% 9px;
+  border: 0;
+  text-align: center;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.stat strong {
+  font-size: 18px;
+  text-align: left;
+}
+.stat strong:nth-of-type(2) {
+  text-align: right;
+}
+.split {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  height: 4px;
+  border-radius: 4px;
+  background: #ffffff0d;
+}
+.split i {
+  background: var(--mint);
+  border-radius: 4px 0 0 4px;
+}
+.split i + i {
+  background: #ffc271;
+  border-radius: 0 4px 4px 0;
+}
+
+/* Cumulative xG */
+.chart {
+  margin: 0;
+  container-type: inline-size;
+}
+.chart svg {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.xg text {
+  fill: var(--dim);
+  font-size: 12px;
+}
+.xg .grid path,
+.xg .break {
+  stroke: #cdefff1f;
+  fill: none;
+}
+.xg .break {
+  stroke-dasharray: 3 4;
+}
+.xg .line {
+  stroke: var(--team);
+  stroke-width: 2;
+  fill: none;
+}
+.xg .line.away {
+  stroke-dasharray: 7 4;
+}
+.xg .dot {
+  fill: var(--team);
+  stroke: #0a1928;
+  stroke-width: 1.5;
+  cursor: pointer;
+}
+.xg .dot.scored {
+  fill: #0a1928;
+  stroke: var(--team);
+  stroke-width: 3.5;
+}
+.xg .own {
+  fill: #0a1928;
+  stroke: var(--team);
+  stroke-width: 2;
+}
+.readout {
+  text-align: center;
+  font-size: 13px;
+  min-height: 2.6em;
+  margin: 6px 0 0;
+}
+
+/* Lists */
+.moments,
+.panel ul,
+.panel ol,
+.shotList,
+.unplaced {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.moments li,
+.shotList button {
+  display: grid;
+  grid-template-columns: 52px 92px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  border-top: var(--edge);
+  font-size: 13px;
+}
+.moments li {
+  padding: 9px 0 9px 10px;
+  border-left: 3px solid var(--team);
+}
+.moments time,
+.shotList time {
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.moments .card:before {
+  content: "▮ ";
+  color: #ffe36e;
+}
+.moments small,
+.shotList small,
+.panel li small {
+  display: block;
+  color: var(--dim);
+  font-size: 11px;
+}
+.shotList button {
+  width: 100%;
+  grid-template-columns: 46px minmax(0, 1fr) minmax(0, 88px) 58px;
+  text-align: left;
+  border-radius: 0;
+  border-left: 3px solid var(--team);
+  padding: 8px 6px 8px 10px;
+}
+.shotList button[aria-pressed="true"] {
+  background: #ffffff14;
+}
+.shotList .goal {
+  color: var(--team);
+}
+.shotList .goal:before {
+  content: "★ ";
+}
+
+/* Player table */
+.tableScroll {
+  overflow-x: auto;
+  margin-top: 12px;
+}
+table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+th,
+td {
+  border-bottom: var(--edge);
+  padding: 8px 10px;
+  text-align: right;
+  white-space: nowrap;
+}
+th:first-child {
+  position: sticky;
+  left: 0;
+  background: #0d1f30;
+  text-align: left;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+thead button {
+  width: 100%;
+  font-size: 12px;
+  color: var(--dim);
+  padding: 4px 0;
+  justify-content: flex-end;
+}
+thead th:first-child button {
+  justify-content: flex-start;
+}
+thead [aria-sort] button {
+  color: var(--mint);
+}
+
+/* Pitches */
+.markings {
+  fill: none;
+  stroke: #bcebdd;
+  stroke-width: 0.3;
+  opacity: 0.6;
+}
+label.threshold {
+  display: flex;
+  height: auto;
+  padding: 6px 14px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.threshold input {
+  flex: 1 1 140px;
+  max-width: 260px;
+  accent-color: var(--team);
+}
+.network {
+  container-type: inline-size;
+}
+.edge path {
+  stroke: var(--team);
+  fill: none;
+}
+.edge polygon {
+  fill: var(--team);
+}
+.node,
+.shot {
+  cursor: pointer;
+}
+.node circle {
+  r: 3.6px;
+  fill: #06231f;
+  stroke: var(--team);
+  stroke-width: 0.7;
+}
+.node[aria-pressed="true"] circle {
+  fill: var(--team);
+}
+.node text {
+  text-anchor: middle;
+  font-weight: 700;
+  fill: white;
+}
+.node .num {
+  font-size: 3.4px;
+}
+.node[aria-pressed="true"] .num {
+  fill: #06231f;
+}
+.network .name {
+  font-size: 2.7px;
+  font-weight: 600;
+  fill: white;
+  paint-order: stroke;
+  stroke: #06231f;
+  stroke-width: 0.7px;
+  pointer-events: none;
+}
+.node:focus-visible,
+.shot:focus-visible {
+  outline: none;
+}
+.node:focus-visible circle {
+  stroke: white;
+  stroke-width: 1.3;
+}
+@container (max-width: 520px) {
+  .node circle {
+    r: 4.7px;
+  }
+  .node .num {
+    font-size: 4.8px;
+  }
+  .network .name {
+    display: none;
+  }
+  .xg text {
+    font-size: 22px;
+  }
+  .xg .dot {
+    r: 7px;
+  }
+  .xg .dot.scored {
+    r: 11px;
+  }
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+.chips button,
+.unplaced button {
+  font-size: 12px;
+  border: var(--edge);
+  min-height: 32px;
+  padding: 5px 10px;
+}
+.chips button[aria-pressed="true"],
+.unplaced button[aria-pressed="true"] {
+  border-color: var(--team);
+  color: var(--team);
+}
+.unplaced li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border-top: var(--edge);
+  padding: 8px 0;
+  font-size: 12px;
+  color: var(--dim);
+}
+.twoColumns,
+.shotGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+  margin-top: 20px;
+}
+.shotGrid {
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  margin-top: 12px;
+}
+.panel {
+  background: #020d1866;
+  border: var(--edge);
+  border-radius: 18px;
+  padding: 16px;
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.panel .note,
+.group > .note {
+  text-align: left;
+  margin-top: 2px;
+}
+.panel li span {
+  min-width: 0;
+}
+.panel li b {
+  flex: none;
+  white-space: nowrap;
+}
+.panel h4 {
+  margin: 14px 0 4px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.panel li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: var(--edge);
+}
+.shot .mark {
+  fill: color-mix(in srgb, var(--team) 40%, transparent);
+  stroke: var(--team);
+  stroke-width: 0.4;
+}
+.shot .mark.scored {
+  fill: var(--team);
+  stroke: white;
+  stroke-width: 0.9;
+}
+.shot .mark.unknown {
+  fill: #06231fcc;
+  stroke-dasharray: 1 0.7;
+  stroke-width: 0.5;
+}
+.shot .mark.unknown.scored {
+  stroke: white;
+}
+.shot text {
+  text-anchor: middle;
+  font-size: 2.6px;
+  font-weight: 700;
+  fill: white;
+  pointer-events: none;
+}
+.shot .halo {
+  fill: none;
+  stroke: white;
+  stroke-width: 0.4;
+}
+.shot:focus-visible .mark {
+  stroke: white;
+  stroke-width: 1.2;
+}
+@media (max-width: 1150px) {
+  .shotGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 790px) {
+  article nav {
+    column-gap: 10px;
+  }
+  .twoColumns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stat {
+    padding-inline: 2%;
+  }
+}

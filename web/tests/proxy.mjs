@@ -32,6 +32,7 @@ test("only browser resources and their own filters reach the loopback API", asyn
     "matches/1",
     "matches/1/stats",
     "matches/1/lineups",
+    "matches/1/passing?period=2&minute_from=0&minute_to=60",
     "matches/1/events?type=Ball+Receipt",
     "matches/1/tracking?start=4&seconds=1",
   ]) {
@@ -65,6 +66,9 @@ test("rejects unrelated hosts, routes, encoded separators and ambiguous filters"
   }
   for (const query of ["?limit=1&limit=2", "?token=private", "?period=1"]) {
     assert.equal((await read(["matches"], query)).status, 422);
+  }
+  for (const query of ["?team_id=1", "?period=1&period=2", "?limit=1"]) {
+    assert.equal((await read(["matches", "1", "passing"], query)).status, 422);
   }
   assert.equal(fetch.mock.callCount(), 0);
 });

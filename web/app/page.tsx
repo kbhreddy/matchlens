@@ -3,6 +3,10 @@ import { useState } from "react";
 import {
   Aperture,
   ChartNoAxesColumn,
+  LayoutDashboard,
+  Waypoints,
+  Crosshair,
+  UserRound,
   Search,
   ScanLine,
   ChevronDown,
@@ -13,8 +17,14 @@ import {
   CircleHelp,
   X,
 } from "lucide-react";
-import { useData, type Match, type Stats, type Lineups } from "./data";
+import { useData, type Match, type Lineups } from "./data";
 import Pitch from "./Pitch";
+import { Status } from "./match/shared";
+import Overview from "./match/Overview";
+import Stats from "./match/Stats";
+import Players from "./match/Players";
+import Passing from "./match/Passing";
+import Shots from "./match/Shots";
 
 const date = (m: Match) =>
   new Date(m.match_date + "T00:00:00").toLocaleDateString("en-GB", {
@@ -42,58 +52,6 @@ function Kit({ name }: { name: string | null }) {
     />
   );
 }
-function Status({ failed, retry }: { failed?: boolean; retry: () => void }) {
-  return (
-    <div className="empty" role="status">
-      {failed ? (
-        <>
-          Local data unavailable. Check that FastAPI is running.
-          <button onClick={retry}>Try again</button>
-        </>
-      ) : (
-        "Loading match data…"
-      )}
-    </div>
-  );
-}
-function Figures({ match: m }: { match: Match }) {
-  const result = useData<Stats>("matches/" + m.id + "/stats");
-  if (!result.data) return <Status {...result} />;
-  const teams = result.data.teams;
-  const gaps = [
-    teams.some((t) => t.missing_xg) ? "xG" : null,
-    teams.some((t) => t.unknown_shot_outcomes) ? "shot outcomes" : null,
-    teams.some((t) => t.passes.unknown) ? "pass outcomes" : null,
-  ].filter(Boolean);
-  const rows = [
-    ["Shots", ...teams.map((t) => t.shots)],
-    ["On target", ...teams.map((t) => t.shots_on_target)],
-    ["Known xG", ...teams.map((t) => t.xg?.toFixed(2))],
-    ["Pass attempts", ...teams.map((t) => t.passes.attempts)],
-    ["Completed passes", ...teams.map((t) => t.passes.completed)],
-  ];
-  return (
-    <>
-      <p className="note">
-        {m.event_coverage === "partial" ? "Partial coverage · " : ""}Home / Away
-        · Dashes indicate missing data
-      </p>
-      {!!gaps.length && (
-        <p className="note">
-          Incomplete data for {gaps.join(", ")}. Counts include known values
-          only.
-        </p>
-      )}
-      {rows.map(([label, a, b]) => (
-        <div key={label} className="stat">
-          <strong>{a ?? "—"}</strong>
-          {label}
-          <strong>{b ?? "—"}</strong>
-        </div>
-      ))}
-    </>
-  );
-}
 function Squad({ id }: { id: number }) {
   const result = useData<Lineups>("matches/" + id + "/lineups");
   if (!result.data) return <Status {...result} />;
@@ -114,9 +72,19 @@ function Squad({ id }: { id: number }) {
     </div>
   );
 }
+const views = [
+  ["Overview", LayoutDashboard],
+  ["Stats", ChartNoAxesColumn],
+  ["Players", UserRound],
+  ["Passing", Waypoints],
+  ["Shots", Crosshair],
+  ["Squads", Users],
+  ["Tactical view", ScanLine],
+] as const;
 function Details({ match: m }: { match: Match }) {
-  const [tab, select] = useState(m.has_tracking ? "Pitch" : "Stats");
-  const hasStats = ["partial", "bounded"].includes(m.event_coverage);
+  const [tab, select] = useState<(typeof views)[number][0]>(
+    m.has_tracking ? "Tactical view" : "Overview",
+  );
   return (
     <article className="glass">
       <div className="meta">
@@ -141,34 +109,32 @@ function Details({ match: m }: { match: Match }) {
         </div>
       </div>
       <nav aria-label="Match view">
-        {m.has_tracking && (
-          <button
-            aria-pressed={tab === "Pitch"}
-            onClick={() => select("Pitch")}
-          >
-            <ScanLine />
-            Tactical view
-          </button>
+        {views.map(
+          ([name, Icon]) =>
+            (name !== "Tactical view" || m.has_tracking) && (
+              <button
+                key={name}
+                aria-pressed={tab === name}
+                onClick={() => select(name)}
+              >
+                <Icon />
+                {name}
+              </button>
+            ),
         )}
-        <button aria-pressed={tab === "Stats"} onClick={() => select("Stats")}>
-          <ChartNoAxesColumn />
-          Stats
-        </button>
-        <button aria-pressed={tab === "Squad"} onClick={() => select("Squad")}>
-          <Users />
-          Squads
-        </button>
       </nav>
-      {tab === "Pitch" ? (
+      {tab === "Tactical view" ? (
         <Pitch id={m.id} synthetic={m.synthetic} />
+      ) : tab === "Overview" ? (
+        <Overview match={m} />
       ) : tab === "Stats" ? (
-        hasStats ? (
-          <Figures match={m} />
-        ) : (
-          <p className="empty">
-            Full-match event stats are unavailable for this fixture.
-          </p>
-        )
+        <Stats match={m} />
+      ) : tab === "Players" ? (
+        <Players match={m} />
+      ) : tab === "Passing" ? (
+        <Passing match={m} />
+      ) : tab === "Shots" ? (
+        <Shots match={m} />
       ) : m.lineup_coverage === "unavailable" ? (
         <p className="empty">No squad data for this fixture.</p>
       ) : (
