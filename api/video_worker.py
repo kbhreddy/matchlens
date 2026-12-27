@@ -5,7 +5,7 @@ import struct
 import sys
 from collections.abc import Iterator
 from contextlib import suppress
-from itertools import chain, pairwise
+from itertools import chain, islice, pairwise
 from pathlib import Path
 from statistics import median
 from time import monotonic
@@ -15,8 +15,9 @@ from av import logging as av_logging  # pyright: ignore[reportMissingModuleSourc
 from av.container import InputContainer
 from av.filter import Graph
 
-MAX_BYTES = 256 * 1024 * 1024
-MAX_PIXELS = 4096 * 2160
+MAX_BYTES = 1024**3
+MAX_PREVIEW_BYTES = 128 * 1024**2
+MAX_PIXELS = 4096 * 3072
 MAX_FRAMES = 3600
 WINDOW = 60
 
@@ -25,11 +26,16 @@ class Rejected(Exception):
     """Only these short reason codes cross the worker boundary."""
 
 
+class ChangedBorders(Exception):
+    """Active picture entered a proposed margin. Retry once without cropping."""
+
+
 def _limit_process() -> None:
     if sys.platform in ("darwin", "linux"):
         import resource
 
-        for kind, cap in ((resource.RLIMIT_FSIZE, MAX_BYTES // 2), (resource.RLIMIT_CPU, 150)):
+        # Allow one full pass plus a retry if the picture changes at the end.
+        for kind, cap in ((resource.RLIMIT_FSIZE, MAX_PREVIEW_BYTES), (resource.RLIMIT_CPU, 300)):
             soft, hard = resource.getrlimit(kind)
             if soft == resource.RLIM_INFINITY or soft > cap:
                 resource.setrlimit(kind, (cap, hard))
@@ -83,7 +89,84 @@ def _frames(
         raise Rejected("decode")
 
 
-def _filters(frame: av.VideoFrame, sar: float) -> tuple[Graph, int, int]:
+def _window(
+    decoded: Iterator[tuple[int, av.VideoFrame]], template: av.VideoFrame, begin: int, end: int
+) -> Iterator[tuple[int, av.VideoFrame]]:
+    count = 0
+    for index, (stamp, frame) in enumerate(decoded):
+        if stamp >= end:
+            break
+        if stamp < begin:
+            if index >= MAX_FRAMES:
+                raise Rejected("limit")
+            continue
+        if count >= MAX_FRAMES:
+            raise Rejected("limit")
+        if (frame.width, frame.height, frame.rotation, frame.format.name) != (
+            template.width,
+            template.height,
+            template.rotation,
+            template.format.name,
+        ):
+            raise Rejected("unsupported")
+        count += 1
+        yield stamp, frame
+
+
+def _letterbox(
+    frame: av.VideoFrame, sar: float, check: tuple[int, int] | None = None
+) -> tuple[int, int]:
+    """Look for two near-black margins around a wide broadcast, in coded pixels."""
+    if frame.format.name not in ("yuv420p", "yuvj420p", "yuv420p10le"):
+        return (0, 0)
+    try:
+        import numpy as np
+    except ImportError:  # Standalone PyAV previews still work without analysis dependencies.
+        return (0, 0)
+
+    plane = frame.planes[0]
+    ten_bit = frame.format.name == "yuv420p10le"
+    # Read the luma plane directly. Skip row padding and sample about 256 columns.
+    pixels = np.frombuffer(plane, dtype="<u2" if ten_bit else "u1")
+    stride = plane.line_size // pixels.itemsize
+    pixels = pixels.reshape(frame.height, stride)[:, : frame.width : max(1, frame.width // 256)]
+
+    def margin(rows, expected):
+        # A few bright controls or a thin seek bar can appear on the dark background.
+        depth = expected or frame.height // 5
+        # Dark translucent player gradients may sit above nominal video black.
+        bright = (rows[:depth] > (192 if ten_bit else 48)).mean(axis=1)
+        if expected:
+            if bright.mean() > 0.08 or bright[-2:].max() > 0.3:
+                raise ChangedBorders
+            return expected
+        # Require a sustained transition across the picture, not isolated UI elements.
+        if depth < 12:
+            return 0
+        runs = np.convolve((bright > 0.3).astype("i"), np.ones(6, dtype="i"), "valid")
+        edges = np.flatnonzero(runs == 6)
+        if not edges.size:
+            return 0
+        edge = int(edges[0])
+        # Back up over partially shaded picture rows to the last quiet margin row.
+        while edge and bright[edge - 1] > 0.08:
+            edge -= 1
+        if edge < max(6, frame.height // 100) or bright[:edge].mean() > 0.08:
+            return 0
+        return edge - edge % 2  # Keep chroma aligned, rounding toward the border.
+
+    top = margin(pixels, check[0] if check else 0)
+    bottom = margin(pixels[::-1], check[1] if check else 0)
+    if (
+        not top
+        or not bottom
+        or abs(frame.width * sar / (frame.height - top - bottom) - 16 / 9) > 0.02
+    ):
+        return (0, 0)
+    return top, bottom
+
+
+def _filters(frame: av.VideoFrame, sar: float, top: int, bottom: int) -> tuple[Graph, int, int]:
     """Scale once and bake quarter turns into pixels. Strip side data, including captions."""
     rotation = frame.rotation
     matrix = frame.side_data.get("DISPLAYMATRIX")
@@ -93,17 +176,22 @@ def _filters(frame: av.VideoFrame, sar: float) -> tuple[Graph, int, int]:
             raise Rejected("unsupported")
     if rotation % 90:
         raise Rejected("unsupported")
-    display = (frame.width * sar, frame.height)
+    active_height = frame.height - top - bottom
+    display = (frame.width * sar, active_height)
     scale = min(1, 1280 / max(display))
     width, height = (max(2, 2 * round(n * scale / 2)) for n in display)
     graph = Graph()
     graph.threads = 2
-    nodes = [
-        graph.add_buffer(template=frame),
-        graph.add("scale", f"{width}:{height}"),
-        graph.add("setsar", "1"),
-        graph.add("format", "pix_fmts=yuv420p"),
-    ]
+    nodes = [graph.add_buffer(template=frame)]
+    if top or bottom:
+        nodes.append(graph.add("crop", f"{frame.width}:{active_height}:0:{top}"))
+    nodes.extend(
+        [
+            graph.add("scale", f"{width}:{height}"),
+            graph.add("setsar", "1"),
+            graph.add("format", "pix_fmts=yuv420p"),
+        ]
+    )
     if abs(rotation) == 90:
         nodes.append(graph.add("transpose", "clock" if rotation < 0 else "cclock"))
         width, height = height, width
@@ -114,7 +202,7 @@ def _filters(frame: av.VideoFrame, sar: float) -> tuple[Graph, int, int]:
     return graph, width, height
 
 
-def _preview(job: Path, source: InputContainer, start: int) -> dict:
+def _preview(job: Path, source: InputContainer, start: int, *, crop: bool) -> dict:
     # The MOV demuxer also reads 3GP and still-image containers.
     brand = source.metadata.get("major_brand", "")
     if not brand.startswith(("iso", "mp4", "avc1", "qt  ", "M4V ", "MSNV")):
@@ -145,9 +233,21 @@ def _preview(job: Path, source: InputContainer, start: int) -> dict:
     else:
         decoded = chain([first], decoded)
 
-    graph, width, height = _filters(template, float(sar) if sar else 1)
+    selected = _window(decoded, template, begin, end)
+    ratio = float(sar) if sar else 1
+    top = bottom = 0
+    if crop:
+        sample = list(islice(selected, 3))
+        if len(sample) == 3:
+            margins = {_letterbox(frame, ratio) for _, frame in sample}
+            if len(margins) == 1:
+                top, bottom = margins.pop()
+        # Exhausting the list iterator releases the high-resolution samples.
+        selected = chain(iter(sample), selected)
+        del sample
+    graph, width, height = _filters(template, ratio, top, bottom)
     pts: list[int] = []
-    progress = 0
+    progress = int((job / "progress.txt").read_text())
     final_ticks = 0
     with av.open(job / "preview.mp4", "w", format="mp4") as output:
         target = output.add_stream(
@@ -159,22 +259,9 @@ def _preview(job: Path, source: InputContainer, start: int) -> dict:
         target.cctx.thread_count = 2
         target.cctx.max_b_frames = 0
         target.time_base = target.cctx.time_base = clock
-        for index, (stamp, frame) in enumerate(decoded):
-            if stamp >= end:
-                break
-            if stamp < begin:
-                if index >= MAX_FRAMES:
-                    raise Rejected("limit")
-                continue
-            if len(pts) >= MAX_FRAMES:
-                raise Rejected("limit")
-            if (frame.width, frame.height, frame.rotation, frame.format.name) != (
-                template.width,
-                template.height,
-                template.rotation,
-                template.format.name,
-            ):
-                raise Rejected("unsupported")
+        for stamp, frame in selected:
+            if top:
+                _letterbox(frame, ratio, check=(top, bottom))
             pts.append(stamp)
             graph.vpush(frame)
             image = graph.vpull()
@@ -221,6 +308,9 @@ def _preview(job: Path, source: InputContainer, start: int) -> dict:
         "duration_ms": round(span * 1000),
         "width": width,
         "height": height,
+        "source_width": template.width,
+        "source_height": template.height,
+        "crop": {"top": top, "bottom": bottom, "left": 0, "right": 0},
         "rotation": template.rotation,
         "frames": len(pts),
         "first_pts": pts[0],
@@ -251,13 +341,23 @@ def _run(job: Path, offset: str) -> None:
         "threads": "2",
         "err_detect": "explode",
     }
-    with path.open("rb") as handle:
-        try:
-            source = av.open(handle, "r", format="mov", options=options)
-        except (OSError, ValueError) as exc:
-            raise Rejected("invalid") from exc
-        with source:
-            report = _preview(job, source, int(offset))
+
+    def render(*, crop: bool):
+        with path.open("rb") as handle:
+            try:
+                source = av.open(handle, "r", format="mov", options=options)
+            except (OSError, ValueError) as exc:
+                raise Rejected("invalid") from exc
+            with source:
+                return _preview(job, source, int(offset), crop=crop)
+
+    try:
+        report = render(crop=True)
+    except ChangedBorders:
+        report = None
+    if report is None:
+        # Release the first decoder's traceback before allocating another.
+        report = render(crop=False)
     report["processing_ms"] = round((monotonic() - started) * 1000)
     report["peak_mb"] = _peak_mb()
     (job / "report.json").write_text(json.dumps(report))

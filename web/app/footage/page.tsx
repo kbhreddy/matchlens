@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Aperture,
   ArrowLeft,
@@ -8,7 +8,6 @@ import {
   ChevronDown,
   CirclePlay,
   Clapperboard,
-  FileVideo,
   Film,
   Gauge,
   HardDrive,
@@ -20,11 +19,14 @@ import {
   Upload,
 } from "lucide-react";
 import { Overlay, VisionReview } from "./VisionReview";
+import { fileIssue, previewEnd, uploadQuery, validStart } from "./upload";
 import {
+  frameCoverage,
   sampleAt,
   trackSpan,
   watchPresentation,
   type Analysis,
+  type Frame,
   type Review,
   type Span,
 } from "./vision";
@@ -39,11 +41,19 @@ type Fixture = {
   date: string;
   source: string;
 };
-type Catalogue = { fixtures: Fixture[]; provider: boolean; demo: boolean };
+type Catalogue = {
+  fixtures: Fixture[];
+  provider: boolean;
+  demo: boolean;
+  analysis: boolean;
+};
 type Report = {
   duration_ms: number;
   width: number;
   height: number;
+  source_width?: number;
+  source_height?: number;
+  crop?: { top: number; bottom: number; left: number; right: number };
   rotation: number;
   frames: number;
   first_pts: number;
@@ -112,21 +122,107 @@ function Match({
   );
 }
 
+function LocalPreview({
+  file,
+  start,
+  onDuration,
+}: {
+  file: File;
+  start: number;
+  onDuration: (seconds: number) => void;
+}) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const media = video.current!;
+    const url = URL.createObjectURL(file);
+    media.src = url;
+    setFailed(false);
+    return () => {
+      media.removeAttribute("src");
+      media.load();
+      URL.revokeObjectURL(url);
+    };
+  }, [file]);
+  useEffect(() => {
+    const media = video.current!;
+    function seek() {
+      onDuration(media.duration);
+      if (start < media.duration) media.currentTime = start;
+    }
+    if (media.readyState >= 1) seek();
+    media.addEventListener("loadedmetadata", seek);
+    return () => media.removeEventListener("loadedmetadata", seek);
+  }, [file, start, onDuration]);
+
+  return (
+    <>
+      <video
+        ref={video}
+        aria-label="Selected footage"
+        className="clip-original"
+        controls
+        muted
+        playsInline
+        preload="metadata"
+        hidden={failed}
+        onError={() => setFailed(true)}
+      />
+      {failed && (
+        <p role="status">
+          This browser can’t preview the original. You can still try the local
+          decoder.
+        </p>
+      )}
+    </>
+  );
+}
+
 function Importer({ open }: { open: (job: Job) => void }) {
   const [catalogue, setCatalogue] = useState<Catalogue>();
   const [error, setError] = useState("");
   const [fileError, setFileError] = useState("");
   const [file, setFile] = useState<File>();
+  const [duration, setDuration] = useState<number>();
   const [fixture, setFixture] = useState<Fixture>();
   const [providerId, setProviderId] = useState("");
   const [start, setStart] = useState("0");
   const [rights, setRights] = useState(false);
+  const [autoAnalyze, setAutoAnalyze] = useState(true);
+  const [progress, setProgress] = useState<number>();
+  const upload = useRef<XMLHttpRequest | null>(null);
+  const preflight = useRef<AbortController | null>(null);
+  const progressRegion = useRef<HTMLDivElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const uploading = progress !== undefined;
+  const sent = progress === 100;
+  const restore = useRef(false);
   const [busy, setBusy] = useState("");
   const [attempt, retry] = useState(0);
   const offset = Number(start);
-  const valid =
-    start !== "" && Number.isInteger(offset) && offset >= 0 && offset <= 600;
-  const canImport = file && fixture && valid && rights;
+  const end = previewEnd(start, duration);
+  const valid = end !== null;
+  const analyze = !!catalogue?.analysis && autoAnalyze;
+  const query = valid
+    ? uploadQuery(fixture?.key, start, rights, analyze)
+    : null;
+
+  useEffect(
+    () => () => {
+      preflight.current?.abort();
+      upload.current?.abort();
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (uploading) {
+      progressRegion.current?.focus();
+    } else if (restore.current) {
+      submitButton.current?.focus();
+      restore.current = false;
+    }
+  }, [uploading, sent, error]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -168,12 +264,9 @@ function Importer({ open }: { open: (job: Job) => void }) {
 
   function selectFile(next: File) {
     setRights(false);
+    setDuration(undefined);
     setError("");
-    const message = !/\.(mp4|mov)$/i.test(next.name)
-      ? "Choose an MP4 or MOV file."
-      : next.size === 0 || next.size > 256 * 1024 * 1024
-        ? "Choose a non-empty video up to 256 MiB."
-        : "";
+    const message = fileIssue(next);
     setFile(message ? undefined : next);
     setFileError(message);
   }
@@ -196,28 +289,72 @@ function Importer({ open }: { open: (job: Job) => void }) {
     }
   }
 
-  async function submit(demo: boolean) {
-    if (busy || (!demo && !canImport)) return;
+  async function demo() {
+    if (busy) return;
     setError("");
-    setBusy(demo ? "Preparing synthetic demo…" : "Importing on this device…");
-    const query = demo
-      ? "demo=1"
-      : new URLSearchParams({
-          fixture: fixture!.key,
-          start: String(offset),
-          rights: "1",
-        });
+    setBusy("Preparing synthetic demo…");
     try {
-      open(
-        await request<Job>("/jobs?" + query, {
-          method: "POST",
-          body: demo ? undefined : file,
-        }),
-      );
+      open(await request<Job>("/jobs?demo=1", { method: "POST" }));
     } catch (e) {
       setError((e as Error).message);
       setBusy("");
     }
+  }
+
+  async function submit() {
+    if (busy || !file || !query) return;
+    setError("");
+    setBusy("Checking availability…");
+    setProgress(0);
+    function stop(message: string) {
+      restore.current = true;
+      upload.current = null;
+      setBusy("");
+      setProgress(undefined);
+      setError(message);
+    }
+    const check = new AbortController();
+    preflight.current = check;
+    try {
+      await request("/preflight?" + query, {
+        method: "POST",
+        signal: check.signal,
+      });
+    } catch (error) {
+      stop(
+        check.signal.aborted ? "Upload cancelled." : (error as Error).message,
+      );
+      return;
+    } finally {
+      preflight.current = null;
+    }
+    if (check.signal.aborted) return stop("Upload cancelled.");
+    const xhr = new XMLHttpRequest();
+    upload.current = xhr;
+    setBusy("Uploading to this device…");
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total)
+        setProgress(Math.floor((event.loaded / event.total) * 100));
+    };
+    xhr.upload.onload = () => {
+      setProgress(100);
+      setBusy("Starting preview…");
+    };
+    xhr.onerror = () => stop("Could not reach the local footage service.");
+    xhr.onabort = () => stop("Upload cancelled.");
+    xhr.onload = () => {
+      if (xhr.status < 200 || xhr.status >= 300 || !xhr.response?.id) {
+        stop(xhr.response?.error || "Upload failed. Check the local service.");
+        return;
+      }
+      upload.current = null;
+      open(xhr.response);
+    };
+    xhr.open("POST", api + "/jobs?" + query);
+    xhr.responseType = "json";
+    xhr.setRequestHeader("X-MatchLens", "1");
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.send(file);
   }
 
   const fixtures =
@@ -225,17 +362,20 @@ function Importer({ open }: { open: (job: Job) => void }) {
       ? [fixture, ...catalogue.fixtures]
       : catalogue.fixtures;
   return (
-    <fieldset
-      className="clip-grid"
-      aria-label="Import footage"
-      disabled={!!busy}
-    >
-      <section className="glass clip-source">
+    <div className="clip-grid" role="group" aria-label="Import footage">
+      <fieldset className="glass clip-source" disabled={!!busy}>
         <h2>
           <Film /> Broadcast footage
         </h2>
+        {file && (
+          <LocalPreview
+            file={file}
+            start={valid ? offset : 0}
+            onDuration={setDuration}
+          />
+        )}
         <label
-          className="clip-drop"
+          className={file ? "clip-drop clip-selected" : "clip-drop"}
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => {
             event.preventDefault();
@@ -244,6 +384,7 @@ function Importer({ open }: { open: (job: Job) => void }) {
             if (files.length === 1) selectFile(files[0]);
             else {
               setFile(undefined);
+              setDuration(undefined);
               setRights(false);
               setFileError("Drop one file at a time.");
             }
@@ -258,38 +399,48 @@ function Importer({ open }: { open: (job: Job) => void }) {
               e.target.value = "";
             }}
           />
-          <span className="clip-icon">{file ? <FileVideo /> : <Upload />}</span>
+          {!file && (
+            <span className="clip-icon">
+              <Upload />
+            </span>
+          )}
           <strong>{file ? file.name : "Drop your broadcast here"}</strong>
           <span>
             {file
               ? (file.size / 1048576).toFixed(1) + " MiB"
-              : "MP4 or MOV · Up to 256 MiB"}
+              : "MP4 or MOV · Up to 1 GiB"}
           </span>
           <span className="clip-browse">
             {file ? "Change file" : "Choose file"}
           </span>
-          <span className="clip-pitch" aria-hidden="true">
-            <svg
-              viewBox="0 0 800 500"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <rect x="1" y="1" width="798" height="498" />
-              <path d="M400 0V500 M0 100H126V400H0 M0 177H42V323H0 M800 100H674V400H800 M800 177H758V323H800" />
-              <circle cx="400" cy="250" r="68" />
-              <path d="M126 196a68 68 0 0 1 0 108 M674 196a68 68 0 0 0 0 108" />
-            </svg>
-          </span>
+          {!file && (
+            <span className="clip-pitch" aria-hidden="true">
+              <svg
+                viewBox="0 0 800 500"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <rect x="1" y="1" width="798" height="498" />
+                <path d="M400 0V500 M0 100H126V400H0 M0 177H42V323H0 M800 100H674V400H800 M800 177H758V323H800" />
+                <circle cx="400" cy="250" r="68" />
+                <path d="M126 196a68 68 0 0 1 0 108 M674 196a68 68 0 0 0 0 108" />
+              </svg>
+            </span>
+          )}
         </label>
         {fileError && <p role="alert">{fileError}</p>}
+        <p className="clip-optimization">
+          MatchLens scales large videos and trims dark borders automatically.
+          Your original stays on this device, unchanged.
+        </p>
         {catalogue.demo ? (
           <div className="clip-demo">
             <div>
               <strong>Try a sample clip</strong>
               <p>60 seconds of fictional play</p>
             </div>
-            <button onClick={() => submit(true)}>
+            <button onClick={demo}>
               <CirclePlay />
               Run synthetic demo
             </button>
@@ -297,124 +448,175 @@ function Importer({ open }: { open: (job: Job) => void }) {
         ) : (
           <p>The synthetic demo requires the local video dependencies.</p>
         )}
-      </section>
+      </fieldset>
       <section className="glass clip-options">
-        <h2>
-          <Clapperboard /> Set up clip
-        </h2>
-        <label htmlFor="fixture">Match fixture</label>
-        <div className="clip-select">
-          <select
-            id="fixture"
-            value={fixture?.key ?? ""}
-            onChange={(e) =>
-              choose(fixtures.find((f) => f.key === e.target.value))
-            }
-          >
-            <option value="">Choose a verified match</option>
-            {fixtures.map((f) => (
-              <option key={f.key} value={f.key}>
-                {f.home} v {f.away} · {f.date} · {f.league} {f.season}
-              </option>
-            ))}
-          </select>
-          <ChevronDown />
-        </div>
-        {fixture ? (
-          <Match fixture={fixture} />
-        ) : (
-          <p>
-            {fixtures.length
-              ? "Only verified matches from Europe’s top five leagues are eligible."
-              : "No eligible fixtures in the local catalogue."}
-          </p>
-        )}
-        {catalogue.provider ? (
-          <details>
-            <summary>Find a match via API-Football</summary>
-            <p>Only the fixture ID is sent to API-Football.</p>
-            <div className="clip-row">
+        <fieldset disabled={!!busy}>
+          <h2>
+            <Clapperboard /> Set up clip
+          </h2>
+          <label htmlFor="fixture">Match fixture</label>
+          <div className="clip-select">
+            <select
+              id="fixture"
+              value={fixture?.key ?? ""}
+              onChange={(e) =>
+                choose(fixtures.find((f) => f.key === e.target.value))
+              }
+            >
+              <option value="">Choose a verified match</option>
+              {fixtures.map((f) => (
+                <option key={f.key} value={f.key}>
+                  {f.home} v {f.away} · {f.date} · {f.league} {f.season}
+                </option>
+              ))}
+            </select>
+            <ChevronDown />
+          </div>
+          {fixture ? (
+            <Match fixture={fixture} />
+          ) : (
+            <p>
+              {fixtures.length
+                ? "Only verified matches from Europe’s top five leagues are eligible."
+                : "No eligible fixtures in the local catalogue."}
+            </p>
+          )}
+          {catalogue.provider ? (
+            <details>
+              <summary>Find a match via API-Football</summary>
+              <p>Only the fixture ID is sent to API-Football.</p>
+              <div className="clip-row">
+                <input
+                  id="provider-id"
+                  type="text"
+                  inputMode="numeric"
+                  aria-label="API-Football fixture ID"
+                  placeholder="Fixture ID"
+                  value={providerId}
+                  onChange={(e) => {
+                    setProviderId(e.target.value);
+                    choose();
+                  }}
+                />
+                <button
+                  onClick={lookup}
+                  disabled={!/^[1-9]\d{0,8}$/.test(providerId)}
+                >
+                  Look up
+                </button>
+              </div>
+            </details>
+          ) : (
+            <details>
+              <summary>Connect API-Football</summary>
+              <p>
+                Set <code>API_FOOTBALL_KEY</code> in the FastAPI server
+                environment and restart the server to look up fixtures by ID.
+                Local matches work offline.
+              </p>
+            </details>
+          )}
+          <div className="clip-window">
+            <div>
+              <label htmlFor="start">Start (seconds)</label>
               <input
-                id="provider-id"
-                type="text"
+                id="start"
+                type="number"
                 inputMode="numeric"
-                aria-label="API-Football fixture ID"
-                placeholder="Fixture ID"
-                value={providerId}
+                min="0"
+                max="600"
+                value={start}
+                required
+                aria-invalid={!valid}
                 onChange={(e) => {
-                  setProviderId(e.target.value);
-                  choose();
+                  setStart(e.target.value);
+                  setRights(false);
                 }}
               />
-              <button
-                onClick={lookup}
-                disabled={!/^[1-9]\d{0,8}$/.test(providerId)}
-              >
-                Look up
-              </button>
             </div>
-          </details>
-        ) : (
-          <details>
-            <summary>Connect API-Football</summary>
-            <p>
-              Set <code>API_FOOTBALL_KEY</code> in the FastAPI server
-              environment and restart the server to look up fixtures by ID.
-              Local matches work offline.
-            </p>
-          </details>
-        )}
-        <div className="clip-window">
-          <div>
-            <label htmlFor="start">Start (seconds)</label>
+            <div>
+              <span>Preview range</span>
+              <strong>
+                {valid ? clock(offset) + " – " + clock(end) : "—"}
+              </strong>
+            </div>
+          </div>
+          <p>
+            {valid
+              ? "Choose a wide shot of live play. The silent preview lasts up to 60 seconds."
+              : validStart(start)
+                ? "Choose a start before the end of this recording."
+                : "Enter a whole number from 0 to 600."}
+          </p>
+          <label className="clip-check clip-analysis">
             <input
-              id="start"
-              type="number"
-              inputMode="numeric"
-              min="0"
-              max="600"
-              value={start}
-              required
-              aria-invalid={!valid}
-              onChange={(e) => {
-                setStart(e.target.value);
-                setRights(false);
-              }}
+              id="analyze"
+              type="checkbox"
+              disabled={!catalogue.analysis}
+              checked={analyze}
+              onChange={(e) => setAutoAnalyze(e.target.checked)}
             />
-          </div>
-          <div>
-            <span>Preview range</span>
-            <strong>
-              {valid ? clock(offset) + " – " + clock(offset + 60) : "—"}
-            </strong>
-          </div>
-        </div>
-        <p>
-          {valid
-            ? "Choose a continuous wide shot of live play. The preview omits audio and ends early for shorter clips."
-            : "Enter a whole number from 0 to 600."}
-        </p>
-        <label className="clip-check">
-          <input
-            id="rights"
-            type="checkbox"
-            checked={rights}
-            onChange={(e) => setRights(e.target.checked)}
-          />
-          I confirm this footage matches the selected fixture and I have
-          permission to process it.
-        </label>
+            Analyze after upload
+          </label>
+          {!catalogue.analysis && (
+            <p>
+              Install the local analysis tools to detect players and the ball.
+              Preview is available separately.
+            </p>
+          )}
+          <label className="clip-check">
+            <input
+              id="rights"
+              type="checkbox"
+              checked={rights}
+              onChange={(e) => setRights(e.target.checked)}
+            />
+            I confirm this footage matches the selected fixture and I have
+            permission to process it.
+          </label>
+        </fieldset>
         {error && <p role="alert">{error}</p>}
-        {busy && <p role="status">{busy}</p>}
-        <button
-          className="clip-primary"
-          disabled={!canImport}
-          onClick={() => submit(false)}
-        >
-          Import 60 seconds <ArrowRight />
-        </button>
+        {busy && (
+          <p role="status">
+            {busy}
+            {progress !== undefined && progress > 0 && progress < 100
+              ? " " + Math.floor(progress / 10) * 10 + "%"
+              : ""}
+          </p>
+        )}
+        {progress !== undefined ? (
+          <div
+            className="clip-upload"
+            ref={progressRegion}
+            tabIndex={-1}
+            role="group"
+            aria-label={busy}
+          >
+            <progress aria-label="Upload progress" value={progress} max="100" />
+            <span>{progress}%</span>
+            {progress < 100 && (
+              <button
+                onClick={() => {
+                  preflight.current?.abort();
+                  upload.current?.abort();
+                }}
+              >
+                Cancel upload
+              </button>
+            )}
+          </div>
+        ) : (
+          <button
+            ref={submitButton}
+            className="clip-primary"
+            disabled={!!busy || !file || !query}
+            onClick={submit}
+          >
+            {analyze ? "Upload and analyze" : "Upload preview"} <ArrowRight />
+          </button>
+        )}
       </section>
-    </fieldset>
+    </div>
   );
 }
 
@@ -449,13 +651,48 @@ function useAnalysis(job: Job) {
   }, [job.id, job.vision, attempt]);
   return {
     analysis,
-    busy: analysis?.state === "processing" || (!analysis && !!(attempt || job.vision)),
+    busy:
+      analysis?.state === "processing" ||
+      (!analysis && !!(attempt || job.vision)),
     analyze: () => {
       setAnalysis(undefined);
       start({ method: "POST" });
     },
     cancel: () => start({ method: "DELETE" }),
   };
+}
+
+function Coverage({ frames }: { frames: Frame[] }) {
+  const counts = useMemo(() => frameCoverage(frames), [frames]);
+  if (!counts) return null;
+  const number = (n: number) => n.toLocaleString("en-GB");
+  const readings = [
+    ["Person detected", counts.players],
+    ["Ball detected", counts.ball],
+    ["Pitch position", counts.mapped],
+  ] as const;
+  return (
+    <div className="vision-coverage">
+      <div>
+        <h3>Frame coverage</h3>
+        <span>
+          {number(counts.total)} analyzed frames · {number(counts.cuts)} flagged{" "}
+          {counts.cuts === 1 ? "cut" : "cuts"}
+        </span>
+      </div>
+      <dl>
+        {readings.map(([label, count]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd data-empty={!count}>
+              {number(count)}{" "}
+              <span>{number(counts.total - count)} missing</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
 }
 
 function Player({ job, report }: { job: Job; report: Report }) {
@@ -575,9 +812,7 @@ function Player({ job, report }: { job: Job; report: Report }) {
             5s
             <RotateCw />
           </button>
-          <span>
-            Requested {clock(job.start)} – {clock(job.start + 60)}
-          </span>
+          <span>Clip starts at {clock(job.start)}</span>
         </div>
         {ready ? (
           <>
@@ -589,7 +824,10 @@ function Player({ job, report }: { job: Job; report: Report }) {
                   </strong>
                   {frame.cut && <b>Camera cut</b>}
                   {frame.gap && <b>Gap before frame</b>}
-                  <span>{frame.players.length} players</span>
+                  <span>
+                    {frame.players.length}{" "}
+                    {frame.players.length === 1 ? "person" : "people"}
+                  </span>
                   <span className={frame.ball ? "vision-ball" : ""}>
                     {frame.ball
                       ? "Ball score " + frame.ball.score.toFixed(2)
@@ -604,9 +842,12 @@ function Player({ job, report }: { job: Job; report: Report }) {
                 </strong>
               )}
             </div>
+            <Coverage frames={ready.frames} />
             <p>
-              {ready.method} · Detection scores run from 0 to 1. Accuracy is
-              unverified. Fullscreen shows the original preview.
+              {ready.method} · Each count shows frames with at least one
+              observation.{" "}
+              {job.synthetic ? "" : "Detections may include officials. "}
+              Fullscreen shows the original preview.
             </p>
           </>
         ) : (
@@ -629,8 +870,17 @@ function Player({ job, report }: { job: Job; report: Report }) {
 }
 
 function Measurements({ report: r }: { report: Report }) {
+  const cropped = Object.entries(r.crop ?? {})
+    .filter(([, pixels]) => pixels > 0)
+    .map(([side, pixels]) => `${side} ${pixels} px`);
   const measurements = [
+    ...(r.source_width && r.source_height
+      ? [["Source size", r.source_width + " × " + r.source_height]]
+      : []),
     ["Preview size", r.width + " × " + r.height],
+    ...(r.crop
+      ? [["Source borders removed", cropped.join(", ") || "None"]]
+      : []),
     ["Source rotation", r.rotation + "°"],
     ["Duration", (r.duration_ms / 1000).toFixed(3) + " s"],
     ["Frames", r.frames.toLocaleString("en-GB")],

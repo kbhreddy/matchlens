@@ -12,8 +12,8 @@ quality visible. In the web Studio you can step through a recorded corner,
 compare the event timestamp to the restart and inspect a player's motion.
 Tactical Studio uses structured data. Footage studio decodes a
 local clip and estimates visible player and ball locations from pixels.
-I can demonstrate the workflow on a fictional clip. Results from real
-broadcasts still need validation.
+I can demonstrate the workflow on a fictional clip. A first private
+broadcast trial identified where detection and camera calibration fail.
 
 Describe which choices you made yourself, where coding agents contributed,
 what you checked and which reviewer findings changed the implementation.
@@ -81,6 +81,27 @@ Choose **Analyze footage**, seek to five seconds and select a player.
   Neither result predicts real-match performance. Explain how to annotate a
   separate permitted shot, count false positives, misses and ID switches,
   and measure projection error on points excluded from the camera fit.
+
+## What did the first broadcast trial prove?
+
+- **Walk through one upload.** The browser displays a local object URL.
+  A small request checks the fixture, confirmation and worker availability.
+  FastAPI repeats those checks because the worker might become busy in
+  between. It streams the file to private temporary storage. The decoder
+  trims stable borders and scales the picture before analysis begins.
+- **Explain the metric.** A frame with one detected official and ten missed
+  players still counts toward person coverage. On four manually labelled
+  samples, 50 of 57 predictions matched a player, and 50 of 63 labelled
+  players were found. The same numerator answers two different questions.
+  This small sample cannot establish accuracy on other matches.
+- **Explain the blank map.** A broadcast often shows only part of the pitch.
+  The current method requires both penalty areas. Without that evidence
+  the system can show image coordinates while withholding pitch coordinates.
+  The ball was visible on all four samples and missed on every one.
+- **Discuss one review change.** Describe how a late border change could
+  force a second decode. Explain why progress should never rewind and why
+  the two passes need a bounded budget. Identify the contributions of the
+  project owner, both specialists, the integrator and the Claude reviewer.
 
 ## Match analytics and passing networks
 

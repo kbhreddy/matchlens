@@ -1,4 +1,4 @@
-"""Decode tiny synthetic movies with the same isolated CLI used by the local API."""
+"""Decode synthetic movies with the same isolated CLI used by the local API."""
 
 import json
 import subprocess
@@ -12,6 +12,26 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING or find_spec("av"):
     import av
+
+
+def _screen_rows(stride, height, top, bottom, time_ms):
+    """Synthetic picture with player controls fading away after two seconds."""
+    dark = bytes([18]) * stride
+    picture = bytes([170]) * stride
+    rows = [dark] * top + [picture] * (height - top - bottom) + [dark] * bottom
+    if time_ms < 2000 and bottom >= 100:
+        # Shade both the margin and the first picture rows, then draw a thin seek bar.
+        for y in range(bottom):
+            rows[-1 - y] = bytes([37 + 8 * y // bottom]) * stride
+        shade = bytes([74]) * (stride // 4) + bytes([36]) * (stride - stride // 4)
+        rows[top : top + 8] = [shade] * 8
+        rows[-24:-21] = [picture] * 3
+    if time_ms < 2000 and bottom >= 16:
+        button = bytes([220]) * (stride // 12)
+        for y in range(-12, -4):
+            x = stride // 2
+            rows[y] = rows[y][:x] + button + rows[y][x + len(button) :]
+    return b"".join(rows)
 
 
 @unittest.skipUnless(find_spec("av"), "optional video worker requires PyAV")
@@ -34,6 +54,7 @@ class VideoWorkerTests(unittest.TestCase):
         sar: Fraction | None = None,
         faststart=False,
         audio=False,
+        bars=None,
     ):
         options = {"movflags": "faststart"} if faststart else {}
         with av.open(self.source, "w", format=container, options=options) as output:
@@ -56,10 +77,14 @@ class VideoWorkerTests(unittest.TestCase):
                 output.mux(track.encode())
             for time_ms in times_ms:
                 frame = av.VideoFrame.solid(width, height)
-                # The left half is white. A clockwise rotation puts white on top.
                 luma = frame.planes[0]
-                row = bytes([235]) * (width // 2) + bytes([16]) * (luma.line_size - width // 2)
-                luma.update(row * luma.height)
+                if bars is None:
+                    # The left half is white. A clockwise rotation puts white on top.
+                    row = bytes([235]) * (width // 2) + bytes([16]) * (luma.line_size - width // 2)
+                    luma.update(row * luma.height)
+                else:
+                    top, bottom = bars(time_ms)
+                    luma.update(_screen_rows(luma.line_size, height, top, bottom, time_ms))
                 frame.pts, frame.time_base = time_ms, Fraction(1, 1000)
                 output.mux(stream.encode(frame))
             output.mux(stream.encode())
@@ -217,5 +242,99 @@ class VideoWorkerTests(unittest.TestCase):
 
     def test_rejects_oversize_file_before_demux(self):
         with self.source.open("wb") as output:
-            output.truncate(256 * 1024 * 1024 + 1)
+            output.truncate(1024**3 + 1)
         self.worker(error={"limit"})
+
+    @unittest.skipUnless(find_spec("numpy"), "optional automatic crop requires NumPy")
+    def test_large_screen_recording_crops_both_bars_without_changing_timing(self):
+        self.movie(
+            [0, 500, 1000, 2000, 2500], width=4096, height=2648, rate=2, bars=lambda _: (210, 134)
+        )
+        # Sparse padding exercises the inclusive upload bound without writing a GiB.
+        with self.source.open("ab") as output:
+            output.write((1024**3 - output.tell()).to_bytes(4, "big") + b"free")
+            output.truncate(1024**3)
+        report = self.worker()
+        self.assertEqual((report["source_width"], report["source_height"]), (4096, 2648))
+        self.assertEqual(report["crop"], dict(top=210, bottom=134, left=0, right=0))
+        self.assertEqual((report["width"], report["height"]), (1280, 720))
+        ledger = json.loads((self.job / "frames.json").read_text())
+        self.assertEqual(ledger["gap_indices"], [3])
+        with av.open(self.job / "preview.mp4") as preview:
+            frames = list(preview.decode(video=0))
+            self.assertEqual(
+                [f.pts * f.time_base for f in frames if f.pts is not None], [0, 0.5, 1, 2, 2.5]
+            )
+            for frame in frames:
+                luma = frame.planes[0]
+                for y in (4, frame.height - 1):
+                    self.assertGreater(bytes(luma)[y * luma.line_size], 120)
+
+    @unittest.skipUnless(find_spec("numpy"), "optional automatic crop requires NumPy")
+    def test_crop_uses_selected_window_before_sar_and_rotation(self):
+        self.movie(
+            range(0, 3000, 250),
+            width=480,
+            height=420,
+            rate=4,
+            sar=Fraction(4, 3),
+            rotation=-90,
+            bars=lambda ms: (30, 30) if ms >= 1000 else (0, 0),
+        )
+        report = self.worker(1)
+        self.assertEqual(report["crop"], dict(top=30, bottom=30, left=0, right=0))
+        self.assertEqual((report["width"], report["height"], report["frames"]), (360, 640, 8))
+
+    def test_uncertain_or_changing_borders_keep_the_whole_picture(self):
+        for times, bars in (
+            ([0, 40], lambda _: (40, 30)),
+            (range(0, 400, 40), lambda _: (70, 0)),
+            (range(0, 400, 40), lambda _: (10, 10)),
+            (range(0, 400, 40), lambda ms: (40, 30) if ms < 320 else (0, 0)),
+            (range(0, 400, 40), lambda ms: (40, 30) if ms == 0 else (30, 40)),
+        ):
+            with self.subTest(times=times, bars=bars):
+                self.movie(times, width=640, height=430, bars=bars)
+                report = self.worker()
+                self.assertEqual(report["crop"], dict(top=0, bottom=0, left=0, right=0))
+                self.assertEqual((report["width"], report["height"]), (640, 430))
+                self.assertEqual(report["frames"], len(times))
+
+    def test_source_dimensions_have_independent_side_and_area_bounds(self):
+        from api.video_worker import Rejected, _check_size
+
+        for width, height in ((4096, 3072), (3072, 4096)):
+            _check_size(width, height)
+        for width, height in ((4098, 720), (720, 4098), (4096, 3074)):
+            with self.assertRaises(Rejected):
+                _check_size(width, height)
+
+    @unittest.skipUnless(sys.platform in ("darwin", "linux"), "requires resource limits")
+    def test_worker_file_limit_stays_at_128_mib(self):
+        script = (
+            "import resource; from api.video_worker import _limit_process; "
+            "_limit_process(); print(resource.getrlimit(resource.RLIMIT_FSIZE)[0])"
+        )
+        limit = subprocess.check_output([sys.executable, "-c", script])
+        self.assertEqual(int(limit), 128 * 1024**2)
+
+    @unittest.skipUnless(find_spec("numpy"), "optional automatic crop requires NumPy")
+    def test_border_change_retry_never_rewinds_progress(self):
+        from unittest.mock import patch
+
+        from api.video_worker import _run
+
+        self.movie(range(0, 8000, 500), width=640, height=430, rate=2,
+                   bars=lambda ms: (40, 30) if ms < 7000 else (0, 0))
+        write = Path.write_text
+        progress = []
+
+        def capture(path, value, *args, **kwargs):
+            if path.name == "progress.txt":
+                progress.append(int(value))
+            return write(path, value, *args, **kwargs)
+
+        with patch.object(Path, "write_text", capture):
+            _run(self.job, "0")
+        self.assertEqual(progress, sorted(progress))
+        self.assertEqual(progress[-1], 100)

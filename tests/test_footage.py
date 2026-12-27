@@ -51,7 +51,8 @@ class FootageCase(unittest.TestCase):
         return self.client.post(ROOT + "/jobs" + query, content=data, headers=HEADERS)
 
     def test_eligibility_excludes_synthetic_and_ambiguous_fixtures(self):
-        info = self.client.get(ROOT + "/catalogue").json()
+        with patch("api.fixtures.REVIEWED", ()):
+            info = self.client.get(ROOT + "/catalogue").json()
         self.assertFalse(info["provider"])
         self.assertEqual(len(info["fixtures"]), 4)
         self.assertEqual({f["source"] for f in info["fixtures"]}, {"StatsBomb", "DFL"})
@@ -259,3 +260,78 @@ class FootageCase(unittest.TestCase):
         self.assertEqual(frames[0]["pts"], status["report"]["first_pts"])
         self.assertEqual(frames[0]["ms"], 0)
         self.assertTrue(any(f["players"] for f in frames))
+
+    @unittest.skipUnless(find_spec("av"), "video dependencies missing")
+    def test_verified_fixture_and_one_step_job(self):
+        reviewed = (("official-1", 39, "2022/2023", "2023-01-07", "Red", "Green"),
+                    ("cup-2", 2, "2022/2023", "2023-01-07", "Red", "Green"),
+                    ("wrong-3", 39, "2020/2021", "2023-01-07", "Red", "Green"))
+        self.enterContext(patch("api.fixtures.REVIEWED", reviewed))
+        self.enterContext(patch("api.footage.analysis_available", return_value=True))
+        info = self.client.get(ROOT + "/catalogue").json()
+        self.assertTrue(info["analysis"])
+        self.assertEqual(len(info["fixtures"]), 5)
+        fixture = next(f for f in info["fixtures"] if f["key"] == "official-1")
+        self.assertEqual(fixture["league"], "Premier League")
+        params = self.params.replace(self.key, "official-1") + "&analyze=1"
+        for bad in (params.replace("rights=1", "rights=0"), params + "&analyze=1",
+                    params.replace("official-1", "cup-2"), params.replace("analyze=1", "analyze=0"),
+                    "?demo=1&analyze=1", params + "&home=Red"):
+            self.assertEqual(self.post(bad, b"fake clip data").status_code, 422, bad)
+        calls = []
+
+        async def simulate(job, module, *args, **kwargs):
+            calls.append((module, args[0]))
+            if module == "api.video_worker":
+                (job.path / "report.json").write_text("{}")
+            else:
+                assert not (job.path / "source.mp4").exists()
+                (job.path / "vision.json").write_text('{"state":"ready"}')
+            return 0
+
+        with patch("api.footage.Job.command", simulate):
+            path, state = self.finish(self.post(params, b"fake clip data"))
+            self.assertTrue(state["vision"])
+            self.assertEqual(state["fixture"], fixture)
+            self.assertEqual(self.client.get(path + "/vision").json()["state"], "ready")
+        self.assertEqual(calls, [("api.video_worker", "0"), ("api.vision_worker", "broadcast")])
+
+    @unittest.skipUnless(find_spec("av"), "video dependencies missing")
+    def test_preflight_and_size_boundaries(self):
+        with patch("api.footage.PROJECT_ROOT", self.root):
+            self.assertFalse(self.client.get(ROOT + "/catalogue").json()["analysis"])
+            self.assertEqual(self.post(self.params + "&analyze=1", b"fake clip data").status_code,
+                             503)
+        for size, status in [(1024**3, 422), (1024**3 + 1, 413)]:
+            r = self.client.post(ROOT + "/jobs" + self.params, content=b"incomplete",
+                                 headers=HEADERS | {"Content-Length": str(size)})
+            self.assertEqual(r.status_code, status)
+        self.assertFalse(self.app.state.jobs)
+
+    @unittest.skipUnless(find_spec("av"), "video dependencies missing")
+    def test_preflight_guards_before_transfer_without_reserving(self):
+        from api.footage import Job
+
+        url = ROOT + "/preflight" + self.params
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.assertEqual(self.client.post(url, headers=HEADERS, content=b"x").status_code, 422)
+        for bad in [url.replace("rights=1", "rights=0"), url.replace(self.key, "demo"),
+                    ROOT + "/preflight?demo=1"]:
+            self.assertEqual(self.client.post(bad, headers=HEADERS).status_code, 422)
+        self.assertEqual(self.client.post(url, headers=HEADERS).status_code, 200)
+        self.assertFalse(self.app.state.jobs)
+        job = Job(fixtures.DEMO, 0, True, state="ready", vision="processing")
+        self.app.state.jobs[job.id] = job
+        self.assertEqual(self.client.post(url, headers=HEADERS).status_code, 409)
+        self.assertEqual(self.post(self.params, b"fake clip data").status_code, 409)
+
+    @unittest.skipUnless(find_spec("av"), "video dependencies missing")
+    def test_decode_limit_and_stalled_transfer_are_explained(self):
+        with patch("api.footage.Job.command", side_effect=TimeoutError):
+            _, result = self.finish(self.post(self.params, b"fake clip data"))
+            self.assertIn("limit", result["error"])
+        with patch("api.footage.UPLOAD_SECONDS", 0):
+            result = self.post(self.params, b"another clip data")
+            self.assertEqual(result.status_code, 408)
+            self.assertIn("timed out", result.json()["error"])
+        self.assertFalse(any(job.busy for job in self.app.state.jobs.values()))

@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import re
+import signal
 import sys
 import tempfile
 from contextlib import asynccontextmanager
@@ -15,11 +16,13 @@ from uuid import uuid4
 import anyio
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
+from starlette.requests import ClientDisconnect
 
 from api import fixtures
 from api.settings import PROJECT_ROOT
 
-LIMIT = 256 * 1024 * 1024
+LIMIT = 1024**3
+UPLOAD_SECONDS = 240
 TTL = 3600
 HEADERS = {"Cache-Control": "private, no-store", "Cross-Origin-Resource-Policy": "same-origin",
            "X-Content-Type-Options": "nosniff"}
@@ -46,6 +49,11 @@ def allowed(request):
     return (request.headers.get("x-matchlens") == "1"
             and request.headers.get("origin") in (None, "http://" + request.headers["host"])
             and request.headers.get("sec-fetch-site", "same-origin") == "same-origin")
+
+
+def analysis_available():
+    return bool(find_spec("cv2") and find_spec("numpy")
+                and (PROJECT_ROOT / "data/local/models/yolox.onnx").is_file())
 
 
 @dataclass
@@ -108,22 +116,32 @@ class Job:
         except (OSError, ValueError):
             self.vision = "failed"
 
-    async def run(self, jobs):
+    def start_analysis(self):
+        (self.path / "vision-progress.txt").unlink(missing_ok=True)
+        self.vision = "processing"
+        self.task = asyncio.create_task(self.analyze())
+
+    async def run(self, jobs, auto_analyze=False):
         self.state = "processing"
         try:
             if self.synthetic and await self.command("api.demo_video"):
                 raise ValueError
-            if await self.command("api.video_worker", str(self.start)):
+            code = await self.command("api.video_worker", str(self.start), timeout=480)
+            if code in (-getattr(signal, "SIGXCPU", 1000), -getattr(signal, "SIGXFSZ", 1001)):
+                raise TimeoutError
+            if code:
                 raise ValueError
             self.result["report"] = json.loads((self.path / "report.json").read_text())
             self.state = "ready"
-        except (ValueError, OSError, TimeoutError):
+        except (ValueError, OSError, TimeoutError) as exc:
             self.state = "failed"
             try:
                 code = (self.path / "error.txt").read_text().strip()
             except OSError:
                 code = ""
-            self.result["error"] = MESSAGES.get(code, MESSAGES["decode"])
+            self.result["error"] = MESSAGES.get(
+                "limit" if isinstance(exc, TimeoutError) else code, MESSAGES["decode"]
+            )
             self.temp.cleanup()
         finally:
             (self.path / "source.mp4").unlink(missing_ok=True)
@@ -134,6 +152,8 @@ class Job:
                 if len(previous) >= 6:
                     previous[0].expire(jobs)
                 self.expiry = asyncio.get_running_loop().call_later(TTL, self.schedule_remove, jobs)
+                if auto_analyze and self.state == "ready":
+                    self.start_analysis()
 
     def schedule_remove(self, jobs):
         # A late analysis may still own a subprocess at the one-hour boundary.
@@ -164,7 +184,8 @@ async def lifespan(app):
 
 @router.get("/catalogue")
 def catalogue(request: Request):
-    return reply(dict(fixtures=fixtures.local_fixtures(request.app.state.settings.db_path),
+    return reply(dict(fixtures=fixtures.upload_fixtures(request.app.state.settings.db_path),
+                      analysis=analysis_available(),
                       provider=fixtures.configured(),
                       demo=bool(find_spec("av") and find_spec("PIL"))))
 
@@ -194,6 +215,15 @@ async def lookup(request: Request):
 
 @router.post("/jobs")
 async def submit(request: Request):
+    return await _submit(request, preflight=False)
+
+
+@router.post("/preflight")
+async def preflight(request: Request):
+    return await _submit(request, preflight=True)
+
+
+async def _submit(request: Request, *, preflight: bool):
     if not allowed(request):
         return error("Use the local footage workspace.", 403)
     if not find_spec("av"):
@@ -202,38 +232,50 @@ async def submit(request: Request):
     if len(params.multi_items()) != len(params):
         return error("Repeated parameters.")
     demo = dict(params) == {"demo": "1"}
+    auto = params.get("analyze") == "1"
     start = 0
     length = request.headers.get("content-length", "0")
     if not re.fullmatch(r"[0-9]{1,12}", length) or int(length) > LIMIT:
-        return error("Choose a clip up to 256 MiB.", 413)
+        return error("Choose a clip up to 1 GiB.", 413)
+    if preflight and (demo or int(length) or "transfer-encoding" in request.headers):
+        return error("Check one upload without sending a file.")
     if demo:
         if int(length) or "transfer-encoding" in request.headers:
             return error("The synthetic demo does not accept files.")
         fixture = fixtures.DEMO
     else:
-        if set(params) != {"rights", "fixture", "start"} or params["rights"] != "1":
+        required = {"rights", "fixture", "start"}
+        if auto:
+            required.add("analyze")
+        if set(params) != required or params["rights"] != "1":
             return error("Confirm the match and permission to process this footage.")
         if not re.fullmatch(r"[0-9]{1,3}", params["start"]) or int(params["start"]) > 600:
             return error("Choose a start from 0 to 600 seconds.")
         start = int(params["start"])
         fixture = request.app.state.verified.get(params["fixture"])
         if not fixture:
-            local = await asyncio.to_thread(fixtures.local_fixtures,
+            local = await asyncio.to_thread(fixtures.upload_fixtures,
                                             request.app.state.settings.db_path)
             fixture = next((x for x in local if x["key"] == params["fixture"]), None)
         if not fixture:
             return error("Choose a verified top-five league match.")
-        if int(length) < 12:
+        if not preflight and int(length) < 12:
             return error(MESSAGES["invalid"])
+        if auto and not analysis_available():
+            return error("Local analysis is unavailable. Upload a preview only or install "
+                         "the video dependencies and YOLOX model.", 503)
     jobs = request.app.state.jobs
     if any(j.busy for j in jobs.values()):
         return error("Another clip is processing. Wait for it to finish.", 409)
+    if preflight:
+        # Advisory only. The upload repeats every check before accepting bytes.
+        return reply({"available": True})
     job = Job(fixture, start, demo)
     jobs[job.id] = job
     try:
         if not demo:
             total = 0
-            async with asyncio.timeout(120):
+            async with asyncio.timeout(UPLOAD_SECONDS):
                 async with await anyio.open_file(job.path / "source.mp4", "xb") as target:
                     async for chunk in request.stream():
                         total += len(chunk)
@@ -242,9 +284,11 @@ async def submit(request: Request):
                         await target.write(chunk)
             if total != int(length):
                 return error("Incomplete upload.")
-        job.task = asyncio.create_task(job.run(jobs))
+        job.task = asyncio.create_task(job.run(jobs, auto))
         return reply(job.payload(), 202)
-    except (OSError, TimeoutError):
+    except TimeoutError:
+        return error("Upload timed out. Try a shorter clip.", 408)
+    except (OSError, ClientDisconnect):
         return error("Could not save the local clip.", 503)
     finally:
         if not job.task:
@@ -284,9 +328,7 @@ async def vision(job_id: str, request: Request):
         if job.vision in (None, "failed", "timeout", "cancelled"):
             if any(j.busy for j in jobs.values()):
                 return error("Another job is processing. Try again shortly.", 409)
-            (job.path / "vision-progress.txt").unlink(missing_ok=True)
-            job.vision = "processing"
-            job.task = asyncio.create_task(job.analyze())
+            job.start_analysis()
     if job.vision == "ready":
         return FileResponse(job.path / "vision.json", media_type="application/json",
                             headers=HEADERS)

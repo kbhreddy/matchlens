@@ -482,11 +482,23 @@ Open [Footage studio](http://127.0.0.1:3000/footage) and choose **Run synthetic
 demo** for a local end-to-end check. The fictional video is generated from
 scratch and passes through the same decoder. No account or API key is needed.
 
-For a real clip, choose an authorized MP4 or MOV, select a matching fixture,
-set a start time in whole seconds from 0 to 600, and confirm the fixture and
-usage rights. The server verifies competition and season against provider
-metadata. You verify that the pixels belong to that fixture and that you may
-process them. A club name alone is insufficient. Cup matches are excluded.
+For a real clip, drop an authorized MP4 or MOV on the upload area. The
+browser previews compatible files locally. Select a verified fixture and
+a start time from 0 to 600 whole seconds, then confirm the match and your
+permission to process it. Choose **Upload and analyze** for a silent preview
+and synchronized detections. For preview alone, turn off **Analyze after
+upload**. The original file stays unchanged. A missing model disables
+automatic analysis. The local preview can still work if your browser cannot
+play the original.
+
+A small preflight request checks eligibility, local model availability when
+needed and worker availability before the file transfers. The upload repeats
+these checks. The catalogue combines local database entries and reviewed
+league fixtures. For example, the [league listing](https://www.premierleague.com/en/news/4803750/how-to-watch-follow-man-utd-v-forest)
+and [match report](https://www.skysports.com/football/man-utd-vs-n-forest/report/559611)
+verify the Manchester United v Nottingham Forest fixture on 27 December 2026.
+This metadata supplies no footage, permissions, tracking or event data.
+Cup matches are excluded. API-Football is optional for other fixtures.
 
 ### Computer vision review
 
@@ -537,7 +549,22 @@ To compare the installed upload model on the same fictional pixels, run
 `python -m api.vision_worker "$job" broadcast` and repeat the scoring command.
 Remove the temporary benchmark directory when done. These manual benchmark
 files are independent of the automatic preview expiry. See the
-[handoff](HANDOFF.md) for measured limits and the outstanding real-clip trial.
+[handoff](HANDOFF.md) for the separate broadcast trial and measured limits.
+
+**Checking a private broadcast.** Frame coverage counts analyzed samples
+with any detection, ball observation or mapped person. A referee may count
+as a person. To check accuracy, label frames independently of the overlay.
+Keep both files under ignored `reports/`. The local vision response and
+label document must use the same `width`, `height` and `time_base`. In the
+label document use a nonempty `frames` array of objects like
+`{"pts":240,"players":[[410,181],[562,371]],"ball":[505,300]}`.
+Use the source tick shown in the viewer and centres in preview pixels.
+Include keepers, exclude officials and use null when the ball is absent.
+Skip uncertain frames. Run
+`python tests/score_broadcast.py reports/observations.json reports/labels.json`.
+Greedy nearest one-to-one matching uses 16 px for people and 6 px for the ball.
+The script measures agreement on labelled images only. Compare the same
+resolution and check that the two files refer to the same clip.
 
 ### Optional API-Football lookup
 
@@ -562,12 +589,17 @@ goes to the provider. Provider data does not supply movement or video rights.
 ### Local processing limits
 
 The single-process API runs one background job at a time. Use a trusted file
-up to 256 MiB with one H.264, HEVC or MPEG-4 video track. Source dimensions
-are limited to 4096 per side and 4096 × 2160 pixels in total. The decoder
+up to 1 GiB with one H.264, HEVC or MPEG-4 video track. Source dimensions
+are limited to 4096 per side and 4096 × 3072 pixels in total. The decoder
 selects up to 3600 frames in a half-open 60-second window, ending early for
 shorter clips. The silent H.264 preview has a longest edge of at most 1280
-pixels. The worker has a 120-second wall-time limit and a 128 MiB output
-file limit on macOS and Linux. It rejects unsupported formats, timing and
+pixels. The decoder trims stable dark horizontal borders around an apparent
+16:9 picture when there is sufficient evidence. It retries with the entire
+frame if later frames contradict the crop. The report names the removed
+rows in source coordinates before rotation. This heuristic can miss borders.
+Uploads time out after four minutes. Decode has eight minutes including
+retry, with a 300-second CPU budget and 128 MiB output file limit on macOS
+and Linux, subject to lower system limits. It rejects unsupported formats, timing and
 geometry rather than guessing. This is a local prototype for trusted inputs.
 
 The report shows timestamps in source ticks. Multiply a tick value by the

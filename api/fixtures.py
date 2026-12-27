@@ -20,6 +20,14 @@ LEAGUES = {
 DEMO = dict(key="demo", league="Synthetic demo", season="Demo", home="Northbank FC",
             away="Harbour United", date="", source="Synthetic")
 
+# Reviewed finished league fixtures without a local event feed. Only public
+# metadata belongs here. Never accept fixture fields or URLs from the client.
+# https://www.premierleague.com/en/news/4803750/how-to-watch-follow-man-utd-v-forest
+# https://www.skysports.com/football/man-utd-vs-n-forest/report/559611
+REVIEWED = (
+    ("official-4803750", 39, "2026/2027", "2026-12-27", "Manchester United", "Nottingham Forest"),
+)
+
 
 class FixtureError(Exception):
     """User-facing status without raw provider responses or request headers."""
@@ -71,6 +79,22 @@ def local_fixtures(path):
         except (ValueError, TypeError):
             continue
     return fixtures
+
+
+def upload_fixtures(path):
+    """Offer reviewed metadata even when no database or API key is available."""
+    items = local_fixtures(path)
+    for key, league_id, season, day, home, away in REVIEWED:
+        try:
+            name, _, _ = LEAGUES[league_id]
+            item = _fixture(key, name, season, home, away, date.fromisoformat(day),
+                            "League schedule")
+        except (KeyError, ValueError, TypeError):
+            continue
+        if not any(all(row[k] == item[k] for k in ("league", "date", "home", "away"))
+                   for row in items):
+            items.append(item)
+    return sorted(items, key=lambda item: item["date"], reverse=True)
 
 
 def lookup(fixture_id: int):

@@ -74,8 +74,11 @@ request thread, checks decoded times against the ledger and leaves the
 structured tracking pipeline untouched. Each shot has anonymous tracks,
 colour groups and independent calibration checks. Browser-only shirt
 corrections stay within continuous visible intervals. The synthetic and
-upload detectors need separate evaluations. Broadcast validation remains
-open before tactical reconstruction and export.
+upload detectors need separate evaluations. Batch 6B.1 checks the worker
+before transfer, optimizes large recordings and starts analysis on the
+server once the preview passes timing checks. The first real clip exposed
+missed balls and unsupported partial pitch views. Resolve those limitations
+before using the estimates for tactical reconstruction or export.
 
 The standalone Python engine supports local event analysis, comparable match reports, spatial shot and pass maps, cumulative xG and directed player networks. [Release verification](RELEASE.md) describes how to reproduce the checks. The [roadmap](ROADMAP.md) records the individual batches.
 

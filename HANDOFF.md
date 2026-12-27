@@ -1,5 +1,59 @@
 # MatchLens V2.5 development handoff
 
+## Batch 6B.1 · Seamless upload and first broadcast validation
+
+Built locally from `ed3843f`. [Footage studio](README.md#footage-studio)
+can import a large local recording directly. Select the matching fixture,
+confirm identity and rights and choose **Upload and analyze**. Preview only
+remains available. The server checks a bodyless request first and repeats the
+checks on upload because the worker could become busy between requests.
+
+- `api/fixtures.py` supplements provider and database matches with reviewed
+  public fixture metadata. No raw data or event import. Additional matches
+  need verification. Metrica remains test-only.
+- The Next footage proxy streams to `api/footage.py`. The 1 GiB source
+  limit is separate from the 128 MiB preview file limit. An isolated
+  `api/video_worker.py` scales up to 4096 × 3072 source pixels within the
+  side and area limits. It checks horizontal borders and retries with the
+  full image when evidence changes. The original timestamps remain intact.
+- `web/app/footage/` shows local selection, clip length, upload progress,
+  cancellation, source dimensions, removed borders and analysis coverage.
+  Automatic analysis reuses the local worker, cancellation and expiry.
+
+**Private trial.** The owner confirmed local testing rights and match identity.
+A 754 MiB MOV at 4096 × 2648 decoded to a silent 1280 × 722 preview.
+The worker removed 210 rows above and 130 below the picture. All 1,820
+presented timestamps were retained over 49.058 seconds. One interval was
+flagged at 42.333 s. Three cuts were flagged, fewer than the visible edits.
+The upload model found people in 1,630 frames, no ball observations, no
+mapped player positions and no shirt suggestions. The mapper needs more
+visible markings than the recording provided. Full tactical reconstruction
+and identity continuity across these highlights remain unverified.
+
+Four frames were manually labelled without overlays at source ticks 7215,
+14405, 24010 and 26415 with time base 1/600. At a 16 px centre tolerance,
+50 of 57 predicted people matched 63 labelled players including keepers and
+excluding officials. That gives 87.7% precision and 79.4% recall on these
+samples. Ball recall was 0 of 4 at a 6 px tolerance. Precision is undefined
+with no ball predictions. These approximate labels cover a single edited
+recording and do not establish population accuracy. See
+`tests/score_broadcast.py` for the matching rule. Private labels, observations
+and screenshots remain outside Git.
+
+**Review and verification.** Two specialists handled the decoder and web UI.
+Claude Code (Opus 5.5) reviewed the scoped source. Addressed retry resource
+limits and progress, slow transfers, busy checks, keyboard focus and coverage
+wording. The worker already rejects incomplete timestamp ledgers. A WebKit
+intercept omits the request body, so the browser test checks headers and the
+gateway test verifies the byte stream. V2 and structured tracking are unchanged.
+
+317 Python tests, 60 web tests, Ruff, Pyright, TypeScript, production build,
+five release fixtures and both Bundesliga halves passed. Chrome and Playwright
+WebKit exercised the viewer at 1440, 1024, 768, 390 and 320 px. Chrome handled
+the original upload. Native Safari, physical phones, screen readers, hosted
+CI and live provider lookup remain unverified. The combined Python suite logs
+Mac library warnings. Runtime workers use separate processes.
+
 ## Batch 6B · Local computer vision prototype
 
 Implemented locally from `9da3ca6`. Open [Footage studio](README.md#computer-vision-review),
@@ -491,7 +545,9 @@ match before rendering. The pinned adapter is in tracking/idsse.py.
 
 ## Next milestone
 
-Validate 6B on a permitted broadcast before Batch 6C (analysis and tactical export).
-Approval for 6C is pending. See the
+Batch 6B.2 is proposed for small-ball tracking, calibration on partial pitch views
+and player association. Test against fresh, permitted continuous footage before
+connecting to synchronized Tactical Studio. Further batches and publication
+require separate approval. See the
 [web-first plan](ROADMAP.md#v25-status-and-web-first-plan), which also lists
 the V2.5 readiness checks that are still open.

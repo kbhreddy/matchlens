@@ -61,7 +61,7 @@ test("footage writes are local, explicit and narrowly routed", async (t) => {
   assert.equal(
     (
       await call("POST", "jobs", {
-        "content-length": String(256 * 1024 ** 2 + 1),
+        "content-length": String(1024 ** 3 + 1),
       })
     ).status,
     413,
@@ -129,10 +129,71 @@ test("vision uses only an existing job and a local bodyless request", async (t) 
     return Response.json({ state: "processing", progress: 0 });
   });
   for (const method of ["GET", "POST", "DELETE"]) {
-    assert.equal((await call(method, path, { origin: "https://other.test" })).status, 403);
-    assert.match((await call(method, path)).headers.get("cache-control"), /no-store/);
+    assert.equal(
+      (await call(method, path, { origin: "https://other.test" })).status,
+      403,
+    );
+    assert.match(
+      (await call(method, path)).headers.get("cache-control"),
+      /no-store/,
+    );
   }
   assert.equal((await call("POST", path + "?demo=1")).status, 422);
-  assert.equal((await call("POST", path, { "content-length": "1" }, "x")).status, 400);
+  assert.equal(
+    (await call("POST", path, { "content-length": "1" }, "x")).status,
+    400,
+  );
   assert.equal(fetch.mock.callCount(), 3);
+});
+
+test("one-step analysis streams large recordings under a hard 1 GiB limit", async (t) => {
+  const path = "jobs?rights=1&start=0&fixture=official-1&analyze=1";
+  const fetch = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url.searchParams.get("analyze"), "1");
+    assert.equal(options.headers.get("content-length"), String(1024 ** 3));
+    assert.ok(options.body instanceof ReadableStream);
+    assert.equal(options.duplex, "half");
+    return Response.json({ id, state: "queued" }, { status: 202 });
+  });
+  const headers = { "content-length": String(1024 ** 3) };
+  assert.equal((await call("POST", path, headers, "test")).status, 202);
+  for (const extra of ["&analyze=1", "&mode=demo", "&file=media"]) {
+    assert.equal(
+      (await call("POST", path + extra, headers, "test")).status,
+      422,
+    );
+  }
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("preflight verifies eligibility without a file or a second upload", async (t) => {
+  const path = "preflight?rights=1&fixture=local-1&start=0&analyze=1";
+  const fetch = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(options.body, undefined);
+    assert.equal(url.pathname, "/api/footage/preflight");
+    return Response.json({ error: "Busy" }, { status: 409 });
+  });
+  assert.equal((await call("POST", path)).status, 409);
+  assert.ok(
+    (await call("POST", path, { "content-length": "1" }, "x")).status >= 400,
+  );
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("large active uploads can progress past 125s but still time out", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(globalThis, "fetch", async (_, { signal }) => {
+    t.mock.timers.tick(130000);
+    assert.equal(signal.aborted, false);
+    t.mock.timers.tick(120000);
+    assert.equal(signal.aborted, true);
+    throw new Error("timed out");
+  });
+  const r = await call(
+    "POST",
+    "jobs?rights=1",
+    { "content-length": String(1024 ** 3) },
+    "x",
+  );
+  assert.equal(r.status, 408);
 });

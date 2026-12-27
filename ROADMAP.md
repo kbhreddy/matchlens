@@ -24,8 +24,9 @@ TypeScript over FastAPI). The Python desktop Studio stays the reference for
 tactical accuracy. Keep the V2 CLI and JSON contracts stable and apply the
 [Big Five requirement](PROJECT_PLAN.md#permanent-competition-scope) throughout.
 
-Batches 6A and 6B run locally. Verification so far uses synthetic footage.
-The permitted broadcast trial is still open. Each new batch needs approval.
+Through 6B.1, upload and analysis work locally. One permitted highlights
+recording exercised the complete upload flow. The detector missed the ball
+and the mapper never calibrated. Each new batch needs approval.
 
 | Order | Work | Acceptance check |
 | --- | --- | --- |
@@ -36,7 +37,9 @@ The permitted broadcast trial is still open. Each new batch needs approval.
 | 5D.1 · Complete locally | Match-specific labels, clearer passing networks and mobile controls. | Preserve graph weights and analytics, handle disputed shirts and check Chrome and WebKit. |
 | 6A · Built locally | Local broadcast import, background processing and optional API-Football fixture lookup. | Synthetic preview and timestamps verified. Repeat with one permitted real clip and check live provider access. |
 | 6B · Prototype built locally | Detect and track players and ball, calibrate the camera and review shirt numbers. | Measure detection errors, track switches, pitch error and identity coverage against manual labels. |
-| 6C | Reconstruct visible play and export a synchronized tactical video. | Check pass pairs, movement estimates, coverage and overlay timing against the source and independent annotations. |
+| 6B.1 · Built locally | Upload and optimize a recording, then analyze automatically. | Original large MOV tested. Four hand-labelled samples and detection limitations recorded in HANDOFF.md. |
+| 6B.2 · Proposed | Improve small-ball detection, partial-view pitch calibration and player association. | Score on separate clips with manual labels. Measure errors during pans, occlusion and cuts. |
+| 6C | Connect footage to synchronized broadcast, tactical and split views. Plan export separately. | Check pass pairs, movement estimates, coverage and overlay timing against the source and independent annotations. |
 | 7 | PostgreSQL, Docker and private beta preparation. | Same query results on both databases. Images exclude private data. |
 
 ### V2.5 readiness checks still open
@@ -70,7 +73,7 @@ belong to Barça Intelligence.
 
 ## Footage to tactical video
 
-The first trial uses **one permitted 60-second broadcast clip** from a
+The next benchmark needs **one permitted continuous 60-second broadcast clip** from a
 verified [eligible league](PROJECT_PLAN.md#permanent-competition-scope).
 Choose a clean, continuous wide shot of live play. At inference the only
 play data comes from the video. Keep annotations and any reference tracks
@@ -88,7 +91,7 @@ for evaluation. V2.5 continues to use structured tracking.
    the upload model on an authorized clip with manually labelled players,
    ball visibility, identities and landmarks. Record failures separately
    for small balls, cuts and partially visible pitch markings.
-3. **6C · V4 analysis and export.** Check inferred pass times, senders and
+3. **6C and later · V4 synchronized Studio, analysis and export.** Check inferred pass times, senders and
    receivers against manual labels. Reconcile directed network weights with
    accepted passes. Report visible seconds alongside distance and speed.
    Compare movement estimates with independent metric measurements where

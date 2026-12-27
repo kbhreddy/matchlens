@@ -10,6 +10,8 @@ include = [
     "tests/test_video_worker.py",
     "tests/test_vision.py",
     "tests/vision_metrics.py",
+    "tests/score_broadcast.py",
+    "tests/test_broadcast_score.py",
     "tests/test_pitch_vision.py",
     "tests/test_importers.py",
     "tests/test_migrations.py",

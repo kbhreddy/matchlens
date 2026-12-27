@@ -196,8 +196,10 @@ function PitchMap({ frame, selected, pick }: Selection) {
         <span data-kit="unknown">Unknown</span>
       </div>
       <p>
-        Kit colours are grouped per shot. A and B can switch after a cut.
-        The map follows the camera. Ball height is unknown.
+        {frame && !frame.calibrated
+          ? "Mapping needs a wide view of both touchlines, the halfway line and both penalty areas. You can still review tracks on the video."
+          : "The map follows the camera. Ball height is unknown."}{" "}
+        Kit groups can switch after a camera cut.
       </p>
     </>
   );

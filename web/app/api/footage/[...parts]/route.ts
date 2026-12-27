@@ -24,19 +24,20 @@ async function forward(request: Request, context: Context) {
   const { parts } = await context.params;
   const path = parts.join("/");
   const job = /^jobs\/[a-f0-9]{32}$/.test(path);
+  const upload = path === "jobs" || path === "preflight";
   const video = /^jobs\/[a-f0-9]{32}\/preview$/.test(path);
   const vision = /^jobs\/[a-f0-9]{32}\/vision$/.test(path);
   if (
     !(method === "GET" && (path === "catalogue" || job || video || vision)) &&
-    !(method === "POST" && (path === "jobs" || path === "lookup" || vision)) &&
+    !(method === "POST" && (upload || path === "lookup" || vision)) &&
     !(method === "DELETE" && (job || vision))
   )
     return fail("Unknown footage resource.", 404);
   const target = new URL("http://127.0.0.1:8000/api/footage/" + path);
   for (const [key, value] of new URL(request.url).searchParams) {
     if (
-      path !== "jobs" ||
-      !["fixture", "start", "rights", "demo"].includes(key) ||
+      !upload ||
+      !["fixture", "start", "rights", "demo", "analyze"].includes(key) ||
       target.searchParams.has(key) ||
       !/^[a-z0-9-]{1,40}$/.test(value)
     )
@@ -63,15 +64,18 @@ async function forward(request: Request, context: Context) {
     signal: AbortSignal.any([request.signal, deadline.signal]),
   };
   if (method === "POST") {
-    if (vision && Number(request.headers.get("content-length")))
-      return fail("Analysis takes no additional data.");
+    if (
+      (vision || path === "preflight") &&
+      Number(request.headers.get("content-length"))
+    )
+      return fail("No additional data expected.");
     const length =
       request.headers.get("content-length") ?? (request.body ? "" : "0");
     if (
       !/^\d{1,12}$/.test(length) ||
-      +length > (path === "lookup" ? 128 : 256 * 1024 * 1024)
+      +length > (path === "lookup" ? 128 : 1024 ** 3)
     )
-      return fail("Invalid upload size. Maximum clip size is 256 MiB.", 413);
+      return fail("Invalid upload size. Maximum clip size is 1 GiB.", 413);
     if (+length) {
       headers.set(
         "content-type",
@@ -82,7 +86,10 @@ async function forward(request: Request, context: Context) {
       options.duplex = "half";
     }
   }
-  const timer = setTimeout(() => deadline.abort(), 125000);
+  const timer = setTimeout(
+    () => deadline.abort(),
+    path === "jobs" ? 245000 : 125000,
+  );
   try {
     const result = await fetch(target, options);
     // Once media starts streaming, only the client should end a paused or slow read.
@@ -109,6 +116,8 @@ async function forward(request: Request, context: Context) {
     }
     if (result.status === 416) return fail("Invalid video range.", 416);
   } catch {
+    if (path === "jobs" && deadline.signal.aborted)
+      return fail("Upload timed out. Try a shorter clip.", 408);
     // Do not expose error details, paths or upstream response bodies.
   } finally {
     clearTimeout(timer);

@@ -33,6 +33,25 @@ export type Analysis =
       frames: Frame[];
     };
 
+export function frameCoverage(frames: Frame[]) {
+  if (!frames.length) return null;
+  const counts = {
+    total: frames.length,
+    players: 0,
+    ball: 0,
+    mapped: 0,
+    cuts: 0,
+  };
+  for (const frame of frames) {
+    if (frame.players.length) counts.players++;
+    if (frame.ball) counts.ball++;
+    if (frame.calibrated && frame.players.some((player) => player.pitch))
+      counts.mapped++;
+    if (frame.cut) counts.cuts++;
+  }
+  return counts;
+}
+
 function continuous(a: Frame, b: Frame) {
   return !b.cut && !b.gap && b.ms > a.ms && b.ms - a.ms <= 150;
 }
