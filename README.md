@@ -520,9 +520,14 @@ may take several minutes. **Cancel analysis** keeps the preview. A ten-minute
 timeout frees the worker for another job. Analysis expires with the preview.
 
 - Toggle **Overlay** or seek to check the video and pitch map together.
-  Native fullscreen shows only the video. Unobserved players and balls are
-  omitted. Scores measure detector confidence or visual fit. They do not
-  tell you how often the system is correct.
+  Choose **Enter fullscreen** or press **F** with the player focused to
+  expand the picture, overlay and controls together. On browsers that
+  decline fullscreen, the player fills the window. Press **Escape** or
+  choose **Exit fullscreen** to return. With the video focused, Space
+  pauses or plays and the left and right arrows skip five seconds.
+  Unobserved players and balls are omitted. Scores measure detector
+  confidence or visual fit. They do not tell you how often the system
+  is correct.
 - The map estimates foot positions on a nominal 105 × 68 m pitch. It needs
   a wide view showing both touchlines, both penalty areas, halfway and
   the centre circle. Expect missing calibration on tighter broadcast shots.
@@ -530,9 +535,12 @@ timeout frees the worker for another job. Analysis expires with the preview.
 - Select a player or choose a visible track. Review a possible shirt reading,
   check the time range in preview milliseconds and choose **Confirm shirt**.
   A correction covers one uninterrupted appearance and clears on reload.
-  Track IDs are temporary. Shirt colours can switch groups between shots.
-  Similar kits, officials, small objects, camera changes and occlusion can
-  cause errors. Treat all uploads as experimental.
+  Track IDs are temporary. Kit A (cyan circle) and Kit B (coral square)
+  are visual groups shared across shots. An unclassified person has a
+  white diamond. Colours do not establish club or player identity.
+  Similar kits, officials, grass-coloured shirts, small objects, camera
+  changes and occlusion can cause errors. Completed previews keep their
+  original analysis. Upload again to apply a changed detector.
 
 For the synthetic benchmark, run the following in an activated Python
 environment. This uses a fresh temporary directory for the fictional video.

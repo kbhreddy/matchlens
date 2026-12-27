@@ -68,7 +68,7 @@
   color: #ffcb82;
 }
 .footage button,
-.footage input:not([type="file"], [type="checkbox"]),
+.footage input:not([type="file"], [type="checkbox"], [type="range"]),
 .footage select {
   border: var(--edge);
   border-radius: 12px;
@@ -342,7 +342,6 @@
   background: white;
 }
 
-/* Native controls retain full-screen playback and platform shortcuts. */
 .clip-match small {
   color: var(--dim);
   font-size: 13px;
@@ -363,33 +362,163 @@
 .clip-player .clip-match strong {
   font-size: clamp(20px, 2vw, 26px);
 }
-.vision-stage {
-  position: relative;
-  overflow: hidden;
+
+.vision-player {
+  container-type: inline-size;
   width: 100%;
   background: #030b11;
   border-radius: 15px;
   margin-top: 18px;
   border: var(--edge);
+  overflow: hidden;
 }
+.vision-stage {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+.vision-stage video:focus-visible {
+  outline-offset: -3px;
+}
+.vision-controls {
+  flex: none;
+  padding: 4px 12px 10px;
+  background: linear-gradient(115deg, #123142, #0a1c2c);
+  border-top: var(--edge);
+}
+.vision-controls input[type="range"] {
+  display: block;
+  width: 100%;
+  margin: 0 0 3px;
+  height: 22px;
+  accent-color: var(--mint);
+}
+.vision-offset,
 .clip-transport {
-  flex-wrap: wrap;
-  margin-top: 15px;
   color: var(--dim);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.clip-transport strong {
+.clip-transport {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.vision-clock {
+  margin-right: auto;
+  white-space: nowrap;
+  padding-inline: 4px;
+}
+.vision-clock strong {
   color: white;
 }
-.clip-transport span:first-child {
-  margin-right: auto;
-}
-.clip-transport span:last-child {
-  margin-left: auto;
-}
-.clip-transport button {
+.clip-transport button,
+.clip-transport select {
+  height: 38px;
+  padding-inline: 9px;
   color: #e9f7ff;
+  font-size: 13px;
+  gap: 6px;
+}
+.clip-transport select {
+  width: auto;
+  appearance: auto;
+}
+.clip-transport .vision-legend {
+  margin: 0 auto 0 0;
+  gap: 18px;
+}
+@container (max-width:820px) {
+  .clip-transport .vision-legend {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: center;
+    margin-top: 3px;
+    font-size: 12px;
+  }
+}
+.clip-transport svg {
+  width: 18px;
+  height: 18px;
+}
+.clip-transport .vision-play {
+  background: var(--mint);
+  color: #03252b;
+}
+.clip-transport .vision-play:enabled:hover {
+  background: #b9ffef;
+}
+.clip-transport [aria-pressed="true"] {
+  color: var(--mint);
+  background: #58efcb16;
+  border-color: #7ef7d46b;
+}
+@container (max-width:530px) {
+  .vision-controls {
+    padding: 2px 6px 7px;
+  }
+  .vision-layers span {
+    display: none;
+  }
+  .clip-transport {
+    gap: 3px;
+  }
+  .clip-transport button,
+  .clip-transport select {
+    height: 36px;
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+  .vision-clock {
+    font-size: 12px;
+    padding-inline: 1px;
+  }
+}
+@container (max-width:348px) {
+  .clip-transport {
+    justify-content: space-between;
+  }
+  .vision-clock {
+    order: -1;
+    flex-basis: 100%;
+    text-align: center;
+  }
+  .clip-transport button,
+  .clip-transport select {
+    padding-inline: 4px;
+  }
+}
+/* Backdrop blur would otherwise confine the window fallback to the card. */
+.clip-player:has(.vision-player.is-expanded) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+body:has(.vision-player.is-expanded) {
+  overflow: hidden;
+}
+.vision-player.is-expanded {
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  width: 100%;
+  height: 100dvh;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.is-expanded .vision-stage {
+  flex: 1;
+  min-height: 0;
+}
+.is-expanded .vision-stage video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
 }
 .clip-report dl {
   margin: 0;
@@ -418,10 +547,6 @@
   .clip-grid {
     grid-template-columns: minmax(0, 1fr) 320px;
     gap: 12px;
-  }
-  .clip-transport span:last-child {
-    margin-left: 0;
-    flex-basis: 100%;
   }
 }
 @media (max-width: 790px) {
@@ -462,13 +587,7 @@
   .clip-demo button {
     width: 100%;
   }
-  .clip-transport {
-    gap: 6px;
-  }
-  .clip-transport button {
-    padding-inline: 10px;
-  }
-  .clip-player .vision-stage {
+  .vision-player:not(.is-expanded) {
     margin-top: 12px;
     border-radius: 9px;
   }
@@ -514,11 +633,6 @@
 .vision-heading .clip-match {
   min-width: 0;
 }
-.vision-heading [aria-pressed="true"] {
-  color: var(--mint);
-  background: #58efcb16;
-  border-color: #7ef7d46b;
-}
 .vision-progress {
   font-size: 13px;
   color: var(--mint);
@@ -535,14 +649,11 @@
   fill: none;
   pointer-events: none;
   stroke-linejoin: round;
+  stroke-linecap: round;
 }
 .vision-overlay path,
 .vision-overlay circle {
   vector-effect: non-scaling-stroke;
-}
-/* Keep the native video controls clear. The map and menu remain available. */
-.vision-hit {
-  clip-path: inset(0 0 18%) view-box;
 }
 .vision-hit rect,
 .vision-map [data-track] {
@@ -752,9 +863,6 @@
   .vision-legend {
     justify-content: center;
     column-gap: 20px;
-  }
-  .vision-hit {
-    clip-path: inset(0 0 30%) view-box;
   }
 }
 @media (max-width: 480px) {

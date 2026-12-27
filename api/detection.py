@@ -149,33 +149,94 @@ def shirt_number(torso):
 
 
 class Kits:
-    """Freeze the two best-supported distinct shirt colours within a shot."""
+    """Keep one clip palette, with separate evidence for each continuous track."""
 
     def __init__(self):
         self.centres = None
+        self.support = {}
 
-    def classify(self, colours):
+    @staticmethod
+    def pitch_hue(bgr, mask):
+        # Estimate the dominant field hue cheaply from the current camera view.
+        hsv = cv.cvtColor(bgr[::12, ::12], cv.COLOR_BGR2HSV)
+        green = cv.inRange(hsv, (30, 42, 32), (95, 255, 255))
+        field = hsv[..., 0][(green > 0) & (mask[::12, ::12] > 0)]
+        return int(np.median(field)) if field.size else None
+
+    @staticmethod
+    def sample(torso, pitch_hue):
+        # Narrow or moving figures can have more grass than shirt in the box.
+        if not torso.size:
+            return None, False
+        hsv = cv.cvtColor(torso, cv.COLOR_BGR2HSV)
+        # Distinct green shirts should survive on e.g. an olive pitch.
+        low, high = (30, 95) if pitch_hue is None else (
+            max(30, pitch_hue - 14), min(95, pitch_hue + 14)
+        )
+        grass = cv.inRange(hsv, (low, 42, 32), (high, 255, 255))
+        pixels = torso[grass == 0]
+        if len(pixels) < max(6, grass.size * 0.08):
+            return None, False
+        return np.median(pixels, axis=0), len(pixels) >= grass.size * 0.2
+
+    def learn(self, colours):
+        if self.centres is not None or len(colours) < 6:
+            return
+        samples = np.array(colours, dtype=float)
+        distance = np.linalg.norm(samples[:, None] - samples, axis=2)
+        neighbours = distance < 55
+        modes = []
+        for i in np.argsort(-neighbours.sum(axis=1)):
+            if neighbours[i].sum() < 3:
+                break
+            centre = np.median(samples[neighbours[i]], axis=0)
+            if not modes or np.linalg.norm(centre - modes[0]) > 98:
+                modes.append(centre)
+            if len(modes) == 2:
+                # BGR red minus blue orders cool to warm. Break ties by colour.
+                self.centres = np.array(sorted(modes, key=lambda c: (c[2] - c[0], *c)))
+                break
+
+    def classify(self, colours, reliable=None):
+        if reliable is None:
+            reliable = [True] * len(colours)
+        self.learn([c for c, ok in zip(colours, reliable, strict=True) if ok])
+        if self.centres is None:
+            return [None] * len(colours)
         if not colours:
             return []
-        samples = np.array(colours, dtype=float)
-        if self.centres is None and len(samples) >= 6:
-            distance = np.linalg.norm(samples[:, None] - samples, axis=2)
-            modes = []
-            for i in np.argsort(-(distance < 55).sum(axis=1)):
-                if (distance[i] < 55).sum() < 3:
-                    break
-                if not modes or distance[modes[0], i] > 98:
-                    modes.append(i)
-                if len(modes) == 2:
-                    self.centres = samples[modes]
-                    break
-        if self.centres is None:
-            return [None] * len(samples)
-        distances = np.linalg.norm(samples[:, None] - self.centres, axis=2)
-        return [
-            "AB"[int(np.argmin(d))] if min(d) < 78 and abs(d[0] - d[1]) > 30 else None
-            for d in distances
-        ]
+        samples = np.array([c if c is not None else [0, 0, 0] for c in colours], dtype=float)
+        delta = samples[:, None] - self.centres
+        # Downweight illumination changes for coloured kits. For black and
+        # white kits, brightness itself is important evidence.
+        coloured = np.ptp(self.centres, axis=1) > 35
+        delta[:, coloured] -= 0.5 * delta[:, coloured].mean(axis=2, keepdims=True)
+        distances = np.linalg.norm(delta, axis=2)
+        hues = self.centres - self.centres.mean(axis=1, keepdims=True)
+        observed = samples - samples.mean(axis=1, keepdims=True)
+        teams = []
+        for i, d in enumerate(distances):
+            k = int(np.argmin(d))
+            clear = colours[i] is not None and d[k] < 78 and abs(d[0] - d[1]) > 25
+            if clear and coloured[k]:
+                # Similar brightness alone could mistake an official for a player.
+                radius = np.linalg.norm(observed[i]) * np.linalg.norm(hues[k])
+                clear = np.ptp(samples[i]) >= 16 and observed[i] @ hues[k] > 0.8 * radius
+            teams.append("AB"[k] if clear else None)
+        return teams
+
+    def confirm(self, players, weak, ms):
+        """A small patch needs two recent clean matches and uninterrupted support."""
+        current = {}
+        for player, candidate in zip(players, weak, strict=True):
+            track = player["id"]
+            previous, count, last = self.support.get(track, (None, 0, 0))
+            if team := player["team"]:
+                current[track] = (team, count + 1 if team == previous else 1, ms)
+            elif candidate and candidate == previous and count >= 2 and ms - last <= 150:
+                player["team"] = candidate
+                current[track] = (previous, count, last)
+        self.support = current
 
 
 class Tracks:

@@ -53,6 +53,7 @@ export function Overlay({
           M0 ${h - tip}V${h}H${tip} M${w - tip} ${h}H${w}V${h - tip}`;
         const shirt = confirmed(reviews, p.id, frame.ms);
         const label = shirt != null ? "#" + shirt : active ? "T" + p.id : null;
+        const offset = (label ? 14 : 7) * size;
         return (
           <g
             key={p.id}
@@ -60,35 +61,65 @@ export function Overlay({
             data-kit={p.team ?? "unknown"}
             transform={`translate(${p.x - pad} ${p.y - pad})`}
           >
-            <path d={corners} stroke="#031b27" strokeWidth={active ? 4.5 : 3} />
+            <rect
+              width={w}
+              height={h}
+              stroke="currentColor"
+              opacity={active ? 1 : 0.55}
+              vectorEffect="non-scaling-stroke"
+            />
+            <path d={corners} stroke="#031b27" strokeWidth={active ? 5 : 3.5} />
             <path
               d={corners}
-              stroke={active ? "white" : "currentColor"}
-              strokeWidth={active ? 2.6 : 1.6}
+              stroke="currentColor"
+              strokeWidth={active ? 3 : 2}
             />
-            {label && (
+            <g
+              transform={`translate(${w / 2} ${p.y > 30 * size ? -offset : h + offset}) scale(${size})`}
+              fill="currentColor"
+              stroke="#031b27"
+            >
+              {label && (
+                <>
+                  <rect
+                    x="-30"
+                    y="-10"
+                    width="60"
+                    height="20"
+                    rx="6"
+                    stroke={active ? "white" : "#031b27"}
+                  />
+                  <text
+                    x="6"
+                    y="5"
+                    fontSize="14"
+                    fontWeight="700"
+                    textAnchor="middle"
+                    fill="#031b27"
+                    stroke="none"
+                  >
+                    {label}
+                  </text>
+                </>
+              )}
               <g
-                transform={`translate(${w / 2} ${p.y > 30 * size ? -14 * size : h + 14 * size}) scale(${size})`}
+                transform={label ? "translate(-21 0)" : undefined}
+                fill={label ? "#031b27" : "currentColor"}
               >
-                <rect
-                  x="-22"
-                  y="-10"
-                  width="44"
-                  height="20"
-                  rx="6"
-                  fill={active ? "white" : "currentColor"}
-                />
-                <text
-                  y="5"
-                  fontSize="14"
-                  fontWeight="700"
-                  textAnchor="middle"
-                  fill="#031b27"
-                >
-                  {label}
-                </text>
+                {p.team === "A" ? (
+                  <circle r="4.5" />
+                ) : (
+                  <rect
+                    x="-4"
+                    y="-4"
+                    width="8"
+                    height="8"
+                    rx="1"
+                    transform={p.team ? undefined : "rotate(45)"}
+                  />
+                )}
               </g>
-            )}
+            </g>
           </g>
         );
       })}
@@ -115,6 +146,16 @@ export function Overlay({
         ))}
       </g>
     </svg>
+  );
+}
+
+export function KitLegend() {
+  return (
+    <div className="vision-legend">
+      <span data-kit="A">Kit A</span>
+      <span data-kit="B">Kit B</span>
+      <span data-kit="unknown">Unknown</span>
+    </div>
   );
 }
 
@@ -190,16 +231,13 @@ function PitchMap({ frame, selected, pick }: Selection) {
           </strong>
         )}
       </div>
-      <div className="vision-legend">
-        <span data-kit="A">Kit A</span>
-        <span data-kit="B">Kit B</span>
-        <span data-kit="unknown">Unknown</span>
-      </div>
+      <KitLegend />
       <p>
         {frame && !frame.calibrated
           ? "Mapping needs a wide view of both touchlines, the halfway line and both penalty areas. You can still review tracks on the video."
           : "The map follows the camera. Ball height is unknown."}{" "}
-        Kit groups can switch after a camera cut.
+        Colours represent kit groups across this clip. Uncertain readings appear
+        in white.
       </p>
     </>
   );

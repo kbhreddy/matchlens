@@ -34,6 +34,108 @@ class Observations(unittest.TestCase):
         self.assertEqual(set(teams), {"A", "B"})
         self.assertEqual(kits.classify([red, [0, 0, 0], white]), [teams[1], None, teams[0]])
 
+    def test_kit_order_follows_colour_instead_of_frequency_or_detector_order(self):
+        blue, red = [190, 140, 120], [70, 85, 160]
+        for samples in ([blue] * 3 + [red] * 5, [red] * 3 + [blue] * 5):
+            kits = Kits()
+            kits.classify(samples)
+            self.assertEqual(kits.classify([blue, red, [145] * 3]), ["A", "B", None])
+
+    def test_dim_yellow_and_shadowed_kits_have_distinct_hues(self):
+        kits = Kits()
+        kits.classify([[190, 140, 120], [70, 85, 160]] * 3)
+        self.assertEqual(
+            kits.classify([[73, 151, 150], [138, 120, 109], [115, 128, 168]]),
+            [None, "A", "B"],
+        )
+
+    def test_tiny_detection_keeps_its_box_without_a_shirt_reading(self):
+        detector = Mock()
+        detector.detect.return_value = [(5, 10, 1, 1, 0.8)], []
+        image = np.full((64, 100, 3), [30, 120, 40], np.uint8)
+        player = Scene(detector).frame(image, 0, 0, False)["players"][0]
+        self.assertEqual([player[k] for k in ("x", "y", "w", "h", "team")], [5, 10, 1, 1, None])
+
+    def test_clip_palette_survives_cuts_and_excludes_grass_and_officials(self):
+        detector = Mock()
+        scene = Scene(detector)
+        blue, red, yellow = [190, 140, 120], [70, 85, 160], [40, 220, 225]
+        for ms, grass, colours, expected in [
+            (0, [30, 120, 40], [blue, red] * 3 + [yellow], ["A", "B"] * 3 + [None]),
+            (50, [80, 185, 95], [red, blue, yellow, None], ["B", "A", None, None]),
+            (100, [80, 185, 95], [blue], ["A"]),
+        ]:
+            image = np.full((180, 400, 3), grass, np.uint8)
+            boxes = []
+            for i, colour in enumerate(colours):
+                x = 20 + 50 * i
+                boxes.append((x, 50, 20, 40, 0.9))
+                if colour:
+                    # A narrow torso against grass occupies a third of the crop.
+                    image[58:74, x + 8:x + 12] = colour
+            detector.detect.return_value = boxes, []
+            row = scene.frame(image, ms, ms, ms == 100)
+            self.assertEqual([p["team"] for p in row["players"]], expected)
+            self.assertEqual(row["cut"], ms == 50)
+
+    def test_measured_pitch_at_hue_limits_is_never_shirt_evidence(self):
+        for hue in (30, 31, 32, 91, 94, 95):
+            pitch = cv.cvtColor(np.full((24, 24, 3), [hue, 200, 175], np.uint8), cv.COLOR_HSV2BGR)
+            measured = Kits.pitch_hue(pitch, np.ones((24, 24), np.uint8))
+            self.assertEqual(measured, hue)
+            sample, reliable = Kits.sample(pitch, measured)
+            self.assertIsNone(sample)
+            self.assertFalse(reliable)
+
+    def test_green_shirt_distinct_from_pitch_can_form_a_kit_group(self):
+        detector = Mock()
+        image = np.full((180, 400, 3), [30, 120, 40], np.uint8)
+        boxes = []
+        for i, colour in enumerate([[100, 180, 15], [30, 35, 200]] * 3 + [None]):
+            x = 20 + 50 * i
+            boxes.append((x, 50, 20, 40, 0.9))
+            if colour:
+                image[58:74, x + 8:x + 12] = colour
+        detector.detect.return_value = boxes, []
+        row = Scene(detector).frame(image, 0, 0, False)
+        self.assertEqual([p["team"] for p in row["players"]], ["A", "B"] * 3 + [None])
+
+    def test_weak_kit_needs_recent_matching_shirts_on_continuous_track(self):
+        detector = Mock()
+        scene = Scene(detector)
+        blue, red = [190, 140, 120], [70, 85, 160]
+
+        def frame(ms, colour, width, gap=False):
+            image = np.full((180, 400, 3), [30, 120, 40], np.uint8)
+            boxes = []
+            for i, kit in enumerate([blue, red] * 3 + [colour]):
+                x = 20 + 50 * i
+                if kit:
+                    boxes.append((x, 50, 20, 40, 0.9))
+                    start = x + 10 - (width // 2 if i == 6 else 6)
+                    image[58:74, start:start + (width if i == 6 else 12)] = kit
+            detector.detect.return_value = boxes, []
+            row = scene.frame(image, ms, ms, gap)
+            return [p["team"] for p in row["players"] if p["x"] == 320]
+
+        self.assertEqual(frame(0, blue, 2), [None])
+        self.assertEqual(frame(50, blue, 12), ["A"])
+        self.assertEqual(frame(100, blue, 12), ["A"])
+        self.assertEqual(frame(150, blue, 2), ["A"])
+        self.assertEqual(frame(200, red, 2), [None])
+        self.assertEqual(frame(250, blue, 2), [None])
+        self.assertEqual(frame(300, blue, 12), ["A"])
+        self.assertEqual(frame(350, blue, 12), ["A"])
+        self.assertEqual(frame(400, None, 0), [])
+        self.assertEqual(frame(450, blue, 2), [None])
+        self.assertEqual(frame(500, blue, 12), ["A"])
+        self.assertEqual(frame(550, blue, 12), ["A"])
+        self.assertEqual(frame(600, blue, 2, gap=True), [None])
+        self.assertEqual(frame(650, blue, 12), ["A"])
+        self.assertEqual(frame(700, blue, 12), ["A"])
+        self.assertEqual(frame(800, blue, 2), ["A"])
+        self.assertEqual(frame(900, blue, 2), [None])
+
     def test_tracks_are_one_to_one_and_never_fill_an_occlusion(self):
         tracks = Tracks()
 
@@ -57,6 +159,7 @@ class Observations(unittest.TestCase):
         detector.detect.return_value = boxes, [(42, 60, 6, 6, 0.83)]
         scene = Scene(detector)
         first = scene.frame(field, 0, 13, False)
+        assert first["ball"] is not None
         self.assertEqual(first["ball"]["x"], 45)
         self.assertIsNone(first["players"][0]["pitch"])
         detector.detect.return_value = boxes, []
@@ -74,7 +177,9 @@ class Observations(unittest.TestCase):
         mask = np.ones((200, 400), np.uint8)
         boxes = [(45, 60, 6, 6, 0.83), (234, 45, 5, 6, 0.82)]
         self.assertIsNone(ball_observation(boxes, mask, None, 50))
-        self.assertEqual(ball_observation(boxes, mask, (0, 45, 60), 50)["x"], 48)
+        ball = ball_observation(boxes, mask, (0, 45, 60), 50)
+        assert ball is not None
+        self.assertEqual(ball["x"], 48)
 
     def test_reject_unverified_weights_before_loading(self):
         with patch("api.detection.MODEL", Path(__file__)), self.assertRaises(ValueError):

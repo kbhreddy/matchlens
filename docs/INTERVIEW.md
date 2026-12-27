@@ -68,6 +68,19 @@ Choose **Analyze footage**, seek to five seconds and select a player.
   The viewer emits only observations. A missing ball stays unknown.
   A track ID does not establish a player's name. The reviewer can confirm
   a shirt number for one visible interval.
+- **How did you test the colours?** Estimate the grass hue per frame
+  and learn two supported shirt colours for the clip. Keep those colours
+  across cuts while clearing evidence about individual tracks. A small
+  patch needs two recent agreeing readings and current matching evidence.
+  Count changes between a colour and unknown on consecutive observations.
+  A consistent mistake can score well, so assess team accuracy separately
+  with manually labelled kits. A reviewer found that a fixed grass filter
+  erased emerald shirts on an olive pitch. Explain the regression test.
+- **Why did the overlay disappear?** The old fullscreen button expanded
+  only the video element. The new button expands the wrapper containing
+  the video, SVG and playback controls. Check the SVG transformation
+  against the displayed picture after letterboxing. An aligned overlay
+  still needs accurate detections.
 - **Geometry.** A homography maps points on one plane to another. Pitch
   markings constrain the camera transform. Approximate the player's ground
   contact at the bottom centre of the box. A ball in flight violates the

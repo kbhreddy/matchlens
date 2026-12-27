@@ -1,6 +1,113 @@
 // The source and the movie are generated locally. No private footage or API keys.
 const assert = require("node:assert/strict");
 const { chromium, webkit } = require("playwright");
+
+async function checkFullscreen(page) {
+  const player = page.locator(".vision-player");
+  const button = (name) => player.getByRole("button", { name, exact: true });
+  const overlay = player.locator(".vision-overlay");
+  const video = player.locator(".vision-stage > video");
+  assert.equal(await video.evaluate((v) => v.controls), false);
+
+  async function checkFrame(seconds) {
+    await page.waitForFunction((s) => {
+      const v = document.querySelector(".vision-stage > video");
+      const sample = document.querySelector(".vision-sample strong");
+      return (
+        v.paused &&
+        !v.seeking &&
+        v.currentTime === s &&
+        sample?.textContent.startsWith(s * 1000 + " ms")
+      );
+    }, seconds);
+    await overlay.locator("[data-track] path").first().waitFor();
+    // Compare the projected SVG corners with the picture inside any letterboxing.
+    const error = await overlay.evaluate((svg) => {
+      const v = svg.parentElement.querySelector("video");
+      const box = v.getBoundingClientRect();
+      const scale = Math.min(
+        box.width / v.videoWidth,
+        box.height / v.videoHeight,
+      );
+      const width = v.videoWidth * scale;
+      const height = v.videoHeight * scale;
+      const left = box.left + (box.width - width) / 2;
+      const top = box.top + (box.height - height) / 2;
+      const matrix = svg.getScreenCTM();
+      return Math.max(
+        Math.abs(matrix.e - left),
+        Math.abs(matrix.f - top),
+        Math.abs(matrix.a * svg.viewBox.baseVal.width - width),
+        Math.abs(matrix.d * svg.viewBox.baseVal.height - height),
+      );
+    });
+    assert.ok(error < 1, `Overlay misaligned by ${error}px at ${seconds}s`);
+  }
+
+  await button("Enter fullscreen").click();
+  await button("Exit fullscreen").waitFor();
+  const native = await player.evaluate((p) => document.fullscreenElement === p);
+  if (!native) {
+    assert.ok(
+      process.env.BROWSER === "webkit" ||
+        !(await page.evaluate(() => document.fullscreenEnabled)),
+      "Chrome should fullscreen the whole player",
+    );
+    await page.locator(".vision-player.is-expanded").waitFor();
+  }
+  await checkFrame(5);
+  assert.ok(await player.locator(".vision-ball").isVisible());
+  const speed = player.getByLabel("Playback speed");
+  await speed.selectOption("0.5");
+  assert.equal(await video.evaluate((v) => v.playbackRate), 0.5);
+  await speed.selectOption("1");
+  await button("Forward 5 seconds").click();
+  await checkFrame(10);
+  await button("Overlay").click();
+  assert.equal(await overlay.count(), 0);
+  await button("Overlay").click();
+  await checkFrame(10);
+  await button("Back 5 seconds").click();
+  await checkFrame(5);
+  await button("Play").click();
+  await page.waitForFunction(
+    () => document.querySelector("video").currentTime > 5.1,
+  );
+  await button("Pause").click();
+  await button("Play").waitFor();
+  await player.getByRole("slider", { name: "Seek video" }).fill("5");
+  await checkFrame(5);
+  await button("Exit fullscreen").click();
+  await button("Enter fullscreen").waitFor();
+  assert.ok(await page.evaluate(() => !document.fullscreenElement));
+  await checkFrame(5);
+
+  // Exercise the phone layout even on desktop engines with fullscreen support.
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await player.evaluate((p) => {
+    p.requestFullscreen = async () => {
+      throw new TypeError("Denied");
+    };
+  });
+  await button("Enter fullscreen").click();
+  await page.locator(".vision-player.is-expanded").waitFor();
+  assert.ok(await page.evaluate(() => !document.fullscreenElement));
+  await checkFrame(5);
+  assert.deepEqual(await player.boundingBox(), {
+    x: 0,
+    y: 0,
+    width: 390,
+    height: 844,
+  });
+  await page.keyboard.press("Escape");
+  await button("Enter fullscreen").waitFor();
+  assert.equal(await page.locator(".vision-player.is-expanded").count(), 0);
+  await player.evaluate((p) => delete p.requestFullscreen);
+  await checkFrame(5);
+  await page.setViewportSize(viewport);
+}
+
 (async () => {
   const browser =
     process.env.BROWSER === "webkit"
@@ -120,6 +227,7 @@ const { chromium, webkit } = require("playwright");
     const v = page.locator("video");
     assert.ok(await v.evaluate((x) => x === document.activeElement));
     assert.equal(await v.evaluate((x) => x.duration), 60);
+    await page.getByText("Clip starts at 00:00").waitFor();
     await button("Forward 5 seconds").click();
     await page.waitForFunction(
       () => document.querySelector("video").currentTime === 5,
@@ -146,13 +254,14 @@ const { chromium, webkit } = require("playwright");
     await button("Confirm shirt").click();
     await page.getByText(/Confirmed #24/).waitFor();
     await button("Clear review").click();
+    await checkFullscreen(page);
     await checkLayout();
     await button("Delete preview").click();
     await button("Confirm delete").click();
     await button("Run synthetic demo").waitFor();
     assert.deepEqual(errors, []);
     console.log(
-      "Synthetic import, analysis, shirt review, layout and deletion passed.",
+      "Synthetic import, analysis, shirt review, fullscreen playback, layout and deletion passed.",
     );
   } finally {
     await browser.close();

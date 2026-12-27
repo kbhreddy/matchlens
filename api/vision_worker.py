@@ -5,6 +5,7 @@ import sys
 from fractions import Fraction
 from math import hypot
 from pathlib import Path
+from typing import TypedDict
 
 import cv2 as cv
 import numpy as np
@@ -26,7 +27,8 @@ def field_mask(hsv):
 
 def observe(bgr, boxes, mask, kits, matrix):
     height, width = mask.shape
-    players, colours = [], []
+    players, colours, reliable = [], [], []
+    pitch_hue = kits.pitch_hue(bgr, mask)
     for x, y, w, h, score in boxes:
         u, v = x + w // 2, y + h - 1
         if not (
@@ -38,7 +40,9 @@ def observe(bgr, boxes, mask, kits, matrix):
         ):
             continue
         torso = bgr[y + h // 5 : y + 3 * h // 5, x + w // 5 : x + w - w // 5]
-        colours.append(np.median(torso.reshape(-1, 3), axis=0))
+        colour, clear = kits.sample(torso, pitch_hue)
+        colours.append(colour)
+        reliable.append(clear)
         players.append(
             dict(
                 x=x,
@@ -50,9 +54,10 @@ def observe(bgr, boxes, mask, kits, matrix):
                 pitch=project(matrix, u, v),
             )
         )
-    for p, team in zip(players, kits.classify(colours), strict=True):
-        p["team"] = team
-    return players
+    teams = kits.classify(colours, reliable)
+    for p, team, clear in zip(players, teams, reliable, strict=True):
+        p["team"] = team if clear else None
+    return players, teams
 
 
 def ball_observation(boxes, mask, last, ms):
@@ -95,23 +100,34 @@ def changed_view(previous, current, old_matrix, matrix, shape):
     return matches < 0.4 * len(current)
 
 
+class Frame(TypedDict):
+    ms: int
+    pts: int
+    gap: bool
+    cut: bool
+    calibrated: bool
+    players: list[dict]
+    ball: dict | None
+
+
 class Scene:
     def __init__(self, detector):
         self.detector = detector
         self.tracks = Tracks()
+        self.kits = Kits()
         self.thumb = None
         self.previous = None
         self.reset()
 
     def reset(self):
         self.tracks.last.clear()
-        self.kits = Kits()
+        self.kits.support.clear()
         self.mapper = PitchMapper()
         self.ball = None
         self.players = []
         self.matrix = None
 
-    def frame(self, image, ms, pts, gap):
+    def frame(self, image, ms, pts, gap) -> Frame:
         thumb = cv.resize(image, (48, 27), interpolation=cv.INTER_AREA)
         cut = self.thumb is not None and cv.absdiff(thumb, self.thumb).mean() > 32
         self.thumb = thumb
@@ -133,17 +149,17 @@ class Scene:
                 self.reset()
             else:
                 matrix = self.mapper.update(image)
-                players = observe(image, boxes, field, self.kits, matrix)
+                players, candidates = observe(image, boxes, field, self.kits, matrix)
                 if changed_view(self.players, players, self.matrix, matrix, field.shape):
                     self.reset()
                     cut = True
-                    players = observe(image, boxes, field, self.kits, matrix)
                 self.players, self.matrix = players, matrix
                 self.tracks.update(players, ms)
+                self.kits.confirm(players, candidates, ms)
                 ball = ball_observation(balls, field, self.ball, ms)
                 if ball:
                     self.ball = (ms, ball["x"], ball["y"])
-        return dict(
+        return Frame(
             ms=ms,
             pts=pts,
             gap=gap,

@@ -11,13 +11,11 @@ import {
   Film,
   Gauge,
   HardDrive,
-  Layers,
   ScanLine,
-  RotateCcw,
-  RotateCw,
   Trash2,
   Upload,
 } from "lucide-react";
+import { VideoPlayer } from "./VideoPlayer";
 import { Overlay, VisionReview } from "./VisionReview";
 import { fileIssue, previewEnd, uploadQuery, validStart } from "./upload";
 import {
@@ -703,7 +701,6 @@ function Player({ job, report }: { job: Job; report: Report }) {
   const { analysis, busy, analyze, cancel } = useAnalysis(job);
   const ready = analysis?.state === "ready" ? analysis : null;
   const [ms, setMs] = useState<number | null>(null);
-  const [show, setShow] = useState(true);
   const [selected, setSelected] = useState<Span | null>(null);
   const [reviews, setReviews] = useState<Review[]>([]);
   useEffect(() => {
@@ -729,28 +726,17 @@ function Player({ job, report }: { job: Job; report: Report }) {
         ? selected
         : null,
   };
-  const [elapsed, setElapsed] = useState(0);
   const [failed, setFailed] = useState(false);
-  function jump(seconds: number) {
-    const media = video.current;
-    if (media && Number.isFinite(media.duration)) {
-      media.currentTime = Math.max(
-        0,
-        Math.min(media.currentTime + seconds, media.duration),
-      );
-    }
-  }
 
   return (
     <>
       <section className="glass clip-player">
         <div className="vision-heading">
           <Match fixture={job.fixture} synthetic={job.synthetic} />
-          {ready ? (
-            <button aria-pressed={show} onClick={() => setShow(!show)}>
-              <Layers /> Overlay
-            </button>
-          ) : busy ? (
+          <span className="vision-offset">
+            Clip starts at {clock(job.start)}
+          </span>
+          {ready ? null : busy ? (
             <div className="vision-progress">
               <strong role="status">Analyzing footage…</strong>
               {analysis?.state === "processing" && (
@@ -775,45 +761,32 @@ function Player({ job, report }: { job: Job; report: Report }) {
         {analysis?.state === "failed" && (
           <p role="alert">{analysis.error || "Analysis failed. Try again."}</p>
         )}
-        <div className="vision-stage">
-          <video
-            style={{ aspectRatio: report.width + " / " + report.height }}
-            ref={video}
-            controls
-            playsInline
-            preload="auto"
-            aria-label={
-              job.synthetic ? "Synthetic demo preview" : "Broadcast preview"
-            }
-            src={api + "/jobs/" + job.id + "/preview"}
-            onTimeUpdate={(e) => setElapsed(e.currentTarget.currentTime)}
-            onError={() => setFailed(true)}
-          />
-          {ready && show && !failed && (
-            <Overlay {...selection} width={ready.width} height={ready.height} />
-          )}
-        </div>
+        <VideoPlayer
+          video={video}
+          source={api + "/jobs/" + job.id + "/preview"}
+          width={report.width}
+          height={report.height}
+          duration={report.duration_ms / 1000}
+          label={job.synthetic ? "Synthetic demo preview" : "Broadcast preview"}
+          analyzed={!!ready}
+          onError={() => setFailed(true)}
+          overlay={
+            ready &&
+            !failed && (
+              <Overlay
+                {...selection}
+                width={ready.width}
+                height={ready.height}
+              />
+            )
+          }
+        />
         {failed && (
           <p role="alert">
             This browser couldn’t play the preview. Check the local service or
             try another browser.
           </p>
         )}
-        <div className="clip-transport">
-          <span>
-            <strong>{clock(elapsed)}</strong> /{" "}
-            {clock(report.duration_ms / 1000)}
-          </span>
-          <button aria-label="Back 5 seconds" onClick={() => jump(-5)}>
-            <RotateCcw />
-            5s
-          </button>
-          <button aria-label="Forward 5 seconds" onClick={() => jump(5)}>
-            5s
-            <RotateCw />
-          </button>
-          <span>Clip starts at {clock(job.start)}</span>
-        </div>
         {ready ? (
           <>
             <div className="vision-sample">
@@ -847,7 +820,7 @@ function Player({ job, report }: { job: Job; report: Report }) {
               {ready.method} · Each count shows frames with at least one
               observation.{" "}
               {job.synthetic ? "" : "Detections may include officials. "}
-              Fullscreen shows the original preview.
+              Press F for fullscreen.
             </p>
           </>
         ) : (

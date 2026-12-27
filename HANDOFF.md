@@ -1,5 +1,53 @@
 # MatchLens V2.5 development handoff
 
+## Batch 6B.1 follow-up · Fullscreen and kit colours
+
+Local changes from `6aec117`. The browser used to expand only the video,
+leaving its SVG sibling behind. `VideoPlayer.tsx` now expands the whole
+player and keeps the same media element and clock. The fallback fills the
+window and supports Escape. The reference recording informed the thin
+boxes and compact markers. The colour and shape legend stays available in
+fullscreen. A track number identifies a temporary detection. Shirt
+numbers still require confirmation. The desktop and V2 paths are unchanged.
+
+`api/detection.py` learns a pair of kit colours for the clip and filters
+pitch pixels using a measured hue. Cuts and gaps clear individual evidence.
+Weak patches require a matching current observation and two recent clear
+readings on the same uninterrupted track. Unknowns remain visible in white.
+A poor initial colour pair, occlusion, a similar shirt and pitch colour,
+a goalkeeper or an official can still produce an incorrect result.
+
+Two specialists handled kit grouping and browser regression tests. Independent
+review identified green shirts filtered as grass, a mismatch at the limits
+of the pitch hue range, loss of preview-only source time and missing shape
+cues on labelled tracks. Fixed these and kept the legend on narrow screens.
+
+**Validation on the same local excerpt.** All 1,820 timestamps, 25,151
+person boxes, scores, cuts, gaps and missing ball and pitch observations
+matched the previous analysis. Track associations can differ. The count of
+adjacent readings switching between known and unknown on the same track
+fell from 1,659/24,054 (6.90%) to 553/24,206 (2.28%). On the 23,935
+identical links shared by both runs, switches fell from 1,637 to 516.
+This measures label stability. It does not measure identity continuity.
+
+Using the four manually labelled samples below, the same matching rule
+found 48 outfield players and two keepers. Of those outfield detections,
+45 matched the visually expected kit and three were unknown. One orange
+keeper grouped with red, the other keeper stayed unknown. This small
+in-sample check excludes missed detections and officials.
+
+324 Python tests, 60 web tests, five release fixtures, Ruff, Pyright,
+TypeScript, the production build and both Bundesliga halves passed.
+Chrome and Playwright WebKit exercised the new recording at five sizes.
+Both engines verified wrapper fullscreen at 1440 × 900, window fallback at
+390 × 844, 844 × 390 and 320 × 640, plus seeks at cuts and the flagged gap.
+The synthetic fullscreen regression passed in both engines. A full-speed
+Chrome run sampled 1,454 distinct displayed timestamps. Rendered track IDs
+and kit values agreed with the selected observations throughout. No markers
+appeared without a sample. This checks rendering separately from detector
+accuracy. Physical phones and native Safari remain untested. No public push.
+6B.2 remains proposed and needs approval.
+
 ## Batch 6B.1 · Seamless upload and first broadcast validation
 
 Built locally from `ed3843f`. [Footage studio](README.md#footage-studio)
