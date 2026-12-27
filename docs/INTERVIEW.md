@@ -10,8 +10,9 @@ MatchLens lets someone inspect a football match and connect an event to
 where the players were on the pitch. I chose to keep timing and data
 quality visible. In the web Studio you can step through a recorded corner,
 compare the event timestamp to the restart and inspect a player's motion.
-The current demo uses structured data. Inferring it from broadcast footage
-is a separate computer vision problem.
+Tactical Studio uses structured data. Footage studio already decodes a
+local clip and verifies its timestamps. Inferring player movement from that
+clip is a separate computer vision problem.
 
 Describe which choices you made yourself, where coding agents contributed,
 what you checked and which reviewer findings changed the implementation.
@@ -29,6 +30,33 @@ what you checked and which reviewer findings changed the implementation.
 3. Select a player and step a frame. In H2 jump to 35:00, then compare the
    penalty restart and goal. Describe one limitation of the selected player
    chart, including what happens when the window changes.
+
+## From footage to a verified preview
+
+Open Footage studio and run the fictional match. Explain why a successful
+decode proves the input pipeline works while player detection still needs
+its own evaluation.
+
+1. The browser sends a raw file and a selected fixture key to a local Next.js
+   endpoint. FastAPI checks eligibility and the user's confirmation. The
+   optional API-Football request uses a fixture ID and server credential.
+   Neither the lookup nor the filename proves what the video depicts.
+2. A subprocess isolates decoding from interactive requests. It has a time
+   limit, uses a private working directory and can be stopped independently.
+   This is single-user processing. Multiple servers would need coordinated
+   job ownership, access control and storage lifetimes.
+3. Variable-rate video makes frame index divided by average frame rate
+   unreliable. Compute elapsed seconds as the difference between two
+   presentation timestamps multiplied by their time base. MatchLens verifies
+   each preview sample against this timeline and flags unusual gaps.
+4. Explain a review finding. An anamorphic 1440 × 1080 image with 4:3 pixels
+   should display at 16:9. A regression test checks a 1280 × 720 square-pixel
+   preview, including the rotated case. Another case covers leading samples
+   hidden by a QuickTime edit list. Both matter for future pitch calibration.
+
+Practise tracing `web/app/footage/page.tsx` through the local proxy to
+`api/footage.py`, `api/fixtures.py` and `api/video_worker.py`. Distinguish
+your product decisions, the agents' implementation and Claude's review.
 
 ## Match analytics and passing networks
 

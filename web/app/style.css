@@ -108,6 +108,22 @@ header button {
   margin: 25px 0;
   flex-wrap: wrap;
 }
+.footageLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 43px;
+  padding: 0 14px;
+  border: 1px solid #7af6d052;
+  border-radius: 14px;
+  background: #7af6d00d;
+  color: var(--mint);
+  font-size: 14px;
+  text-decoration: none;
+}
+.footageLink:hover {
+  background: #7af6d01f;
+}
 h1 {
   font-size: 32px;
   letter-spacing: -1.2px;
@@ -394,6 +410,14 @@ nav button[aria-pressed="true"] {
   .tools {
     margin: 16px 0;
     gap: 7px;
+  }
+  .tools h1 {
+    width: auto;
+    margin-bottom: 0;
+  }
+  .footageLink {
+    padding: 0 8px;
+    font-size: 12px;
   }
   h1 {
     font-size: 26px;

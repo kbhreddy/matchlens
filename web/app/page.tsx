@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Aperture,
+  Clapperboard,
   ChartNoAxesColumn,
   LayoutDashboard,
   Waypoints,
@@ -199,6 +200,9 @@ function Browser({ matches }: { matches: Match[] }) {
     <>
       <div className="tools">
         <h1>Match centre</h1>
+        <a className="footageLink" href="/footage">
+          <Clapperboard /> Footage studio
+        </a>
         <label>
           <Search />
           <input

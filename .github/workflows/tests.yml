@@ -79,10 +79,11 @@ jobs:
       - name: Exercise the browser with synthetic data
         run: |
           cd ..
-          python -m pip install -r requirements-api.txt
+          python -m pip install -r requirements-api.txt -r requirements-video.txt
           python -m database import-demo
           python -m api &
           cd web
           npm start &
           curl --retry 12 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3000/api/v1/matches >/dev/null
           npm run smoke
+          node tests/footage.js

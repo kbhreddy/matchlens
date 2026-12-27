@@ -1,0 +1,256 @@
+"""Ephemeral, single-process local footage workspace, separate from read-only v1."""
+
+import asyncio
+import json
+import os
+import re
+import sys
+import tempfile
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from importlib.util import find_spec
+from pathlib import Path
+from uuid import uuid4
+
+import anyio
+from fastapi import APIRouter, Request
+from fastapi.responses import FileResponse, JSONResponse
+
+from api import fixtures
+from api.settings import PROJECT_ROOT
+
+LIMIT = 256 * 1024 * 1024
+TTL = 3600
+HEADERS = {"Cache-Control": "private, no-store", "Cross-Origin-Resource-Policy": "same-origin",
+           "X-Content-Type-Options": "nosniff"}
+MESSAGES = {
+    "invalid": "No readable video found. Choose an MP4 or MOV file.",
+    "unsupported": "Unsupported video. Try a standard H.264 MP4.",
+    "start": "No frames at that start time. Try an earlier point.",
+    "limit": "Video exceeds the processing limits. Try a smaller clip.",
+    "decode": "Could not decode this clip. Check the file and try again.",
+}
+router = APIRouter(prefix="/api/footage", include_in_schema=False)
+
+
+def reply(data, status=200):
+    return JSONResponse(data, status, headers=HEADERS)
+
+
+def error(message, status=422):
+    return reply({"error": message}, status)
+
+
+def allowed(request):
+    # LocalHostMiddleware also checks Host. The Next gateway checks browser Origin.
+    return (request.headers.get("x-matchlens") == "1"
+            and request.headers.get("origin") in (None, "http://" + request.headers["host"])
+            and request.headers.get("sec-fetch-site", "same-origin") == "same-origin")
+
+
+@dataclass
+class Job:
+    fixture: dict
+    start: int
+    synthetic: bool
+    id: str = field(default_factory=lambda: uuid4().hex)
+    temp: tempfile.TemporaryDirectory = field(default_factory=tempfile.TemporaryDirectory)
+    state: str = "queued"
+    task: asyncio.Task | None = None
+    expiry: asyncio.TimerHandle | None = None
+    result: dict = field(default_factory=dict)
+
+    @property
+    def path(self):
+        return Path(self.temp.name)
+
+    def payload(self):
+        progress = 100 if self.state == "ready" else 0
+        if self.state == "processing":
+            try:
+                progress = min(99, max(0, int((self.path / "progress.txt").read_text())))
+            except (ValueError, OSError):
+                pass
+        return dict(id=self.id, state=self.state, fixture=self.fixture, synthetic=self.synthetic,
+                    start=self.start, progress=progress, **self.result)
+
+    async def command(self, module, *args):
+        env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "TEMP", "TMP") if k in os.environ}
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", module, self.temp.name, *args, cwd=PROJECT_ROOT, env=env,
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL)
+        try:
+            return await asyncio.wait_for(process.wait(), 120)
+        finally:
+            if process.returncode is None:
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
+                await process.wait()
+
+    async def run(self, jobs):
+        self.state = "processing"
+        try:
+            if self.synthetic and await self.command("api.demo_video"):
+                raise ValueError
+            if await self.command("api.video_worker", str(self.start)):
+                raise ValueError
+            self.result["report"] = json.loads((self.path / "report.json").read_text())
+            self.state = "ready"
+        except (ValueError, OSError, TimeoutError):
+            self.state = "failed"
+            try:
+                code = (self.path / "error.txt").read_text().strip()
+            except OSError:
+                code = ""
+            self.result["error"] = MESSAGES.get(code, MESSAGES["decode"])
+            self.temp.cleanup()
+        finally:
+            (self.path / "source.mp4").unlink(missing_ok=True)
+            if self.id in jobs:
+                # Bound successful previews and failed status messages separately.
+                # A broken upload never displaces a working video.
+                previous = [j for j in jobs.values() if j.state == self.state and j is not self]
+                if len(previous) >= 6:
+                    previous[0].expire(jobs)
+                self.expiry = asyncio.get_running_loop().call_later(TTL, self.expire, jobs)
+
+    def expire(self, jobs):
+        jobs.pop(self.id, None)
+        if self.expiry:
+            self.expiry.cancel()
+        self.temp.cleanup()
+
+    async def remove(self, jobs):
+        jobs.pop(self.id, None)
+        if self.task and not self.task.done():
+            self.task.cancel()
+            await asyncio.gather(self.task, return_exceptions=True)
+        self.expire(jobs)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    try:
+        yield
+    finally:
+        for job in list(app.state.jobs.values()):
+            await job.remove(app.state.jobs)
+
+
+@router.get("/catalogue")
+def catalogue(request: Request):
+    return reply(dict(fixtures=fixtures.local_fixtures(request.app.state.settings.db_path),
+                      provider=fixtures.configured(),
+                      demo=bool(find_spec("av") and find_spec("PIL"))))
+
+
+@router.post("/lookup")
+async def lookup(request: Request):
+    if not allowed(request):
+        return error("Use the local footage workspace.", 403)
+    try:
+        length = int(request.headers.get("content-length", "0"))
+        if not 1 <= length <= 128:
+            raise ValueError
+        body = await request.json()
+        if not isinstance(body, dict) or set(body) != {"id"}:
+            raise ValueError
+        fixture = await asyncio.to_thread(fixtures.lookup, body["id"])
+    except fixtures.FixtureError as exc:
+        return error(str(exc))
+    except (TypeError, ValueError):
+        return error("Enter a numeric fixture ID.")
+    cache = request.app.state.verified
+    if len(cache) >= 50:
+        cache.pop(next(iter(cache)))
+    cache[fixture["key"]] = fixture
+    return reply(fixture)
+
+
+@router.post("/jobs")
+async def submit(request: Request):
+    if not allowed(request):
+        return error("Use the local footage workspace.", 403)
+    if not find_spec("av"):
+        return error("Install the local video dependencies and restart the API.", 503)
+    params = request.query_params
+    if len(params.multi_items()) != len(params):
+        return error("Repeated parameters.")
+    demo = dict(params) == {"demo": "1"}
+    start = 0
+    length = request.headers.get("content-length", "0")
+    if not re.fullmatch(r"[0-9]{1,12}", length) or int(length) > LIMIT:
+        return error("Choose a clip up to 256 MiB.", 413)
+    if demo:
+        if int(length) or "transfer-encoding" in request.headers:
+            return error("The synthetic demo does not accept files.")
+        fixture = fixtures.DEMO
+    else:
+        if set(params) != {"rights", "fixture", "start"} or params["rights"] != "1":
+            return error("Confirm the match and permission to process this footage.")
+        if not re.fullmatch(r"[0-9]{1,3}", params["start"]) or int(params["start"]) > 600:
+            return error("Choose a start from 0 to 600 seconds.")
+        start = int(params["start"])
+        fixture = request.app.state.verified.get(params["fixture"])
+        if not fixture:
+            local = await asyncio.to_thread(fixtures.local_fixtures,
+                                            request.app.state.settings.db_path)
+            fixture = next((x for x in local if x["key"] == params["fixture"]), None)
+        if not fixture:
+            return error("Choose a verified top-five league match.")
+        if int(length) < 12:
+            return error(MESSAGES["invalid"])
+    jobs = request.app.state.jobs
+    if any(j.state in ("queued", "processing") for j in jobs.values()):
+        return error("Another clip is processing. Wait for it to finish.", 409)
+    job = Job(fixture, start, demo)
+    jobs[job.id] = job
+    try:
+        if not demo:
+            total = 0
+            async with asyncio.timeout(120):
+                async with await anyio.open_file(job.path / "source.mp4", "xb") as target:
+                    async for chunk in request.stream():
+                        total += len(chunk)
+                        if total > int(length):
+                            return error("Unexpected upload length.")
+                        await target.write(chunk)
+            if total != int(length):
+                return error("Incomplete upload.")
+        job.task = asyncio.create_task(job.run(jobs))
+        return reply(job.payload(), 202)
+    except (OSError, TimeoutError):
+        return error("Could not save the local clip.", 503)
+    finally:
+        if not job.task:
+            job.expire(jobs)
+
+
+@router.get("/jobs/{job_id}")
+async def status(job_id: str, request: Request):
+    job = request.app.state.jobs.get(job_id)
+    return reply(job.payload()) if job else error("Preview expired or deleted.", 404)
+
+
+@router.delete("/jobs/{job_id}")
+async def delete(job_id: str, request: Request):
+    if not allowed(request):
+        return error("Use the local footage workspace.", 403)
+    job = request.app.state.jobs.get(job_id)
+    if job:
+        await job.remove(request.app.state.jobs)
+    return reply({"deleted": True})
+
+
+@router.get("/jobs/{job_id}/preview")
+async def preview(job_id: str, request: Request):
+    job = request.app.state.jobs.get(job_id)
+    if not job or job.state != "ready":
+        return error("No preview available.", 404)
+    if not re.fullmatch(r"bytes=\d{0,12}-\d{0,12}", request.headers.get("range", "bytes=0-")):
+        return error("Use one byte range.", 416)
+    return FileResponse(job.path / "preview.mp4", media_type="video/mp4",
+                        headers={**HEADERS, "Content-Encoding": "identity"})

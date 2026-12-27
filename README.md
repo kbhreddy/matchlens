@@ -9,6 +9,7 @@ MatchLens reads local StatsBomb Open Data files, calculates shot and passing met
 **Competition scope.** MatchLens covers Premier League, La Liga, Bundesliga, Serie A and Ligue 1 matches. The current real event sample covers the Premier League. Tactical Studio supports a Bundesliga replay of Köln vs Bayern München. See the [selection rules](PROJECT_PLAN.md#permanent-competition-scope) and [tracking plan](data/TRACKING.md#bundesliga-demo-priority).
 
 - [Verify the release](RELEASE.md) or [review the architecture](PROJECT_PLAN.md).
+- Try the local [Footage studio](#footage-studio) with a synthetic 60-second clip.
 - Inspect synthetic [match](examples/match-v1.json), [batch](examples/batch-v1.json), [timeline](examples/timeline-v1.json) and [passing](examples/passing-v1.json) outputs without downloading match data.
 - Jump to [single-match export](#export-a-match), [batch comparisons](#compare-local-matches), [shots](#shot-maps-and-cumulative-xg) or [passing](#passing-analysis-and-networks).
 
@@ -466,6 +467,72 @@ the Swagger UI assets from a public CDN, so it needs a connection to render.
 
 Development checks use `requirements-dev.txt`: `ruff check`, `pyright` and
 `python -m unittest discover -s tests`.
+
+## Footage studio
+
+Use the [web setup](#match-centre-on-the-web) and install the video dependencies
+in the API environment before starting it. From the project root run
+
+```sh
+python -m pip install -r requirements-api.txt -r requirements-video.txt
+python -m api
+```
+
+Open [Footage studio](http://127.0.0.1:3000/footage) and choose **Run synthetic
+demo** for a local end-to-end check. The fictional video is generated from
+scratch and passes through the same decoder. No account or API key is needed.
+
+For a real clip, choose an authorized MP4 or MOV, select a matching fixture,
+set a start time in whole seconds from 0 to 600, and confirm the fixture and
+usage rights. The server verifies competition and season against provider
+metadata. You verify that the pixels belong to that fixture and that you may
+process them. A club name alone is insufficient. Cup matches are excluded.
+
+### Optional API-Football lookup
+
+Use a local fixture or set `API_FOOTBALL_KEY` in the **Python server environment**
+and restart FastAPI. In macOS zsh the following prompts without echoing the key
+or saving it in shell history. Stop the existing API first.
+
+```sh
+read -rs 'API_FOOTBALL_KEY?API-Football key: '
+API_FOOTBALL_KEY="$API_FOOTBALL_KEY" python -m api
+unset API_FOOTBALL_KEY
+```
+
+Expand **Find a match via API-Football** and enter its numeric fixture ID.
+One explicit [v3 fixture lookup](https://www.api-football.com/documentation-v3)
+sends the ID and the server's authentication header. MatchLens keeps only
+fixture identity in memory and accepts finished league matches from the
+five supported competitions. The API key stays out of the frontend. Never
+paste credentials into chat or commit them. No video, filename or frame data
+goes to the provider. Provider data does not supply movement or video rights.
+
+### Local processing limits
+
+The single-process API runs one background job at a time. Use a trusted file
+up to 256 MiB with one H.264, HEVC or MPEG-4 video track. Source dimensions
+are limited to 4096 per side and 4096 × 2160 pixels in total. The decoder
+selects up to 3600 frames in a half-open 60-second window, ending early for
+shorter clips. The silent H.264 preview has a longest edge of at most 1280
+pixels. The worker has a 120-second wall-time limit and a 128 MiB output
+file limit on macOS and Linux. It rejects unsupported formats, timing and
+geometry rather than guessing. This is a local prototype for trusted inputs.
+
+The report shows timestamps in source ticks. Multiply a tick value by the
+time base to get seconds. Gaps flag intervals over 1.5 times the median.
+Processing time and peak memory describe the decode worker alone. The
+preview starts at zero and retains relative presentation times. The API
+checks every encoded timestamp against the selected frames.
+
+The original file stays untouched. Temporary source copies are removed after
+processing. The six latest successful previews and their frame timing files
+expire after an hour, on deletion or normal API shutdown. A forced process
+kill can leave temporary files behind. Jobs are local to the running process.
+The database API at `/api/v1` remains read-only. The separate `/api/footage`
+routes support import, polling, byte-range playback and deletion. Run
+`node tests/footage.js` from `web/` with both services running for a browser
+check. Player detection, tactical reconstruction and export remain future work.
 
 ## Offline browser preview
 

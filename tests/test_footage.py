@@ -1,0 +1,173 @@
+"""Local job boundary, offline provider contract and private video lifetime."""
+
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import closing
+from importlib.util import find_spec
+from pathlib import Path
+from unittest.mock import patch
+
+if not (find_spec("fastapi") and (find_spec("httpx2") or find_spec("httpx"))):
+    raise unittest.SkipTest("Optional API dependencies are missing")
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from api_fixture import build  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from api import fixtures  # noqa: E402
+from api.app import create_app  # noqa: E402
+from api.settings import Settings  # noqa: E402
+from database import connect  # noqa: E402
+
+ROOT = "/api/footage"
+HEADERS = {"X-MatchLens": "1"}
+
+
+def provider_payload():
+    return {"errors": [], "response": [{
+        "fixture": {"id": 42, "date": "2023-01-07T17:30:00+00:00", "status": {"short": "FT"}},
+        "league": {"id": 39, "name": "Premier League", "country": "England", "season": 2022},
+        "teams": {"home": {"name": "Red"}, "away": {"name": "Green"}},
+    }]}
+
+
+class FootageCase(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, {"API_FOOTBALL_KEY": ""}))
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        db = build(self.root)
+        self.db = db.db_path
+        self.app = create_app(Settings(self.db, db.data_dir, db.project_root))
+        self.client = self.enterContext(TestClient(self.app, base_url="http://localhost"))
+        self.key = "local-" + str(db.ids["bounded"])
+        self.params = f"?fixture={self.key}&start=0&rights=1"
+
+    def post(self, query, data=b""):
+        return self.client.post(ROOT + "/jobs" + query, content=data, headers=HEADERS)
+
+    def test_eligibility_excludes_synthetic_and_ambiguous_fixtures(self):
+        info = self.client.get(ROOT + "/catalogue").json()
+        self.assertFalse(info["provider"])
+        self.assertEqual(len(info["fixtures"]), 4)
+        self.assertEqual({f["source"] for f in info["fixtures"]}, {"StatsBomb", "DFL"})
+        with closing(connect(self.db)) as db:
+            db.execute("UPDATE competitions SET country='Other' WHERE country='England'")
+            db.execute("UPDATE seasons SET name='2015/2016' WHERE name='2022/2023'")
+        self.assertEqual(fixtures.local_fixtures(self.db), [])
+
+    def test_provider_only_sends_the_fixture_id_and_server_header(self):
+        with patch.dict(os.environ, API_FOOTBALL_KEY="synthetic-only"), \
+             patch("api.fixtures.HTTPSConnection") as factory:
+            conn = factory.return_value
+            response = conn.getresponse.return_value
+            response.status = 200
+            response.read.return_value = json.dumps(provider_payload()).encode()
+            found = self.client.post(ROOT + "/lookup", json={"id": 42}, headers=HEADERS)
+            self.assertEqual(found.json()["season"], "2022/2023")
+            self.assertNotIn("synthetic-only", found.text)
+            self.assertIn("football-42", self.app.state.verified)
+            factory.assert_called_once_with("v3.football.api-sports.io", timeout=8)
+            conn.request.assert_called_once_with("GET", "/fixtures?id=42",
+                                                headers={"x-apisports-key": "synthetic-only"})
+            response.status = 302
+            with self.assertRaises(fixtures.FixtureError):
+                fixtures.lookup(42)
+            self.assertEqual(conn.request.call_count, 2)
+
+    def test_provider_rejects_cups_wrong_season_or_wrong_fixture(self):
+        with patch.dict(os.environ, API_FOOTBALL_KEY="synthetic-only"), \
+             patch("api.fixtures.HTTPSConnection") as factory:
+            response = factory.return_value.getresponse.return_value
+            response.status = 200
+            for part, change in (("league", {"id": 2}), ("league", {"season": 2020}),
+                                 ("fixture", {"id": 1}), ("fixture", {"status": {"short": "NS"}}),
+                                 ("league", {"country": "Italy"})):
+                payload = provider_payload()
+                payload["response"][0][part].update(change)
+                response.read.return_value = json.dumps(payload).encode()
+                with self.assertRaises(fixtures.FixtureError):
+                    fixtures.lookup(42)
+            for invalid in (True, "../", -1, 0, 1.5):
+                with self.assertRaises(fixtures.FixtureError):
+                    fixtures.lookup(invalid)
+
+    def test_requires_local_intent(self):
+        for headers in ({}, HEADERS | {"origin": "http://other.test"},
+                        HEADERS | {"sec-fetch-site": "cross-site"}):
+            result = self.client.post(ROOT + "/jobs?demo=1", headers=headers)
+            self.assertEqual(result.status_code, 403)
+        self.assertFalse(self.app.state.jobs)
+
+    @unittest.skipUnless(find_spec("av"), "video dependencies missing")
+    def test_rejects_unverified_import_before_decode(self):
+        for query in ("?demo=1", self.params.replace("rights=1", "rights=0"),
+                      self.params + "&rights=1", self.params.replace("start=0", "start=601"),
+                      self.params.replace(self.key, "football-42"),
+                      self.params.replace(self.key, "demo")):
+            result = self.post(query, b"untrusted clip")
+            self.assertEqual(result.status_code, 422, query)
+        with patch("api.footage.LIMIT", 12):
+            self.assertEqual(self.post(self.params, b"untrusted clip").status_code, 413)
+        self.assertFalse(self.app.state.jobs)
+
+    def finish(self, response):
+        self.assertEqual(response.status_code, 202, response.text)
+        path = ROOT + "/jobs/" + response.json()["id"]
+        for _ in range(180):
+            status = self.client.get(path).json()
+            if status["state"] in ("ready", "failed"):
+                return path, status
+            time.sleep(0.05)
+        self.fail("Background job did not finish")
+
+    @unittest.skipUnless(find_spec("av"), "video dependencies missing")
+    def test_failed_upload_never_leaks_file_or_temporary_path(self):
+        path, status = self.finish(self.post(self.params, b"private bad upload"))
+        self.assertEqual(status["state"], "failed")
+        self.assertNotIn("private bad upload", str(status))
+        self.assertFalse(self.app.state.jobs[status["id"]].path.exists())
+        self.assertEqual(self.client.get(path + "/preview").status_code, 404)
+
+    @unittest.skipUnless(find_spec("av") and find_spec("PIL"), "demo dependencies missing")
+    def test_real_decode_range_seek_cleanup_and_delete(self):
+        from api.demo_video import generate
+
+        clip = self.root / "fictional.mp4"
+        generate(clip, seconds=2)
+        path, status = self.finish(self.post(self.params.replace("start=0", "start=1"),
+                                             clip.read_bytes()))
+        self.assertEqual(status["state"], "ready", status)
+        self.assertEqual(status["report"]["duration_ms"], 1000)
+        directory = self.app.state.jobs[status["id"]].path
+        self.assertFalse((directory / "source.mp4").exists())
+        self.assertTrue((directory / "frames.json").exists())
+        response = self.client.get(path + "/preview", headers={"Range": "bytes=3-20"})
+        self.assertEqual(response.status_code, 206)
+        self.assertEqual(len(response.content), 18)
+        self.assertIn("no-store", response.headers["cache-control"])
+        self.assertEqual(self.client.delete(path).status_code, 403)
+        self.assertEqual(self.client.delete(path, headers=HEADERS).status_code, 200)
+        self.assertFalse(directory.exists())
+        self.assertTrue(clip.is_file())
+        self.assertEqual(self.client.get(path).status_code, 404)
+
+    @unittest.skipUnless(find_spec("av") and find_spec("PIL"), "demo dependencies missing")
+    def test_cancel_while_busy(self):
+        result = self.post("?demo=1")
+        job = self.app.state.jobs[result.json()["id"]]
+        self.assertEqual(self.post("?demo=1").status_code, 409)
+        self.client.delete(ROOT + "/jobs/" + job.id, headers=HEADERS)
+        self.assertFalse(job.path.exists())
+        self.assertFalse(self.app.state.jobs)
+
+    @unittest.skipUnless(find_spec("av"), "video dependencies missing")
+    def test_failed_previews_do_not_exhaust_slots(self):
+        for _ in range(7):
+            _, status = self.finish(self.post(self.params, b"broken example"))
+            self.assertEqual(status["state"], "failed")
+        self.assertLessEqual(len(self.app.state.jobs), 6)

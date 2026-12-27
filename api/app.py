@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, FastAPI, Path, Query, Request
 from starlette.middleware.gzip import GZipMiddleware
 
-from api import API_VERSION, errors, models
+from api import API_VERSION, errors, footage, models
 from api.errors import ApiError, ErrorResponse, not_found
 from api.settings import Settings
 from api.tracking import replay_window
@@ -161,8 +161,11 @@ def player(player_id: RecordId, conn: Connection):
 
 def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(title="MatchLens API", version=API_VERSION, description=DESCRIPTION,
-                  redoc_url=None)
+                  redoc_url=None, lifespan=footage.lifespan)
     app.state.settings = settings
+    app.state.jobs = {}
+    app.state.verified = {}
+    app.include_router(footage.router)
     errors.install(app)
     app.include_router(router)
     app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)  # loopback: favour speed

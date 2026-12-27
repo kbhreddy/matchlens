@@ -35,3 +35,12 @@ web/*.tsbuildinfo
 web/playwright-report/
 web/test-results/
 web/next-env.d.ts
+
+# Private footage, previews and frame evidence
+*.mp4
+*.mov
+*.MOV
+*.MP4
+*.m4v
+*.webm
+*.mkv

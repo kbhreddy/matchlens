@@ -1,0 +1,107 @@
+"""Only fixture identity crosses this boundary. No media, tracking or event data."""
+
+import json
+import os
+import sqlite3
+from contextlib import closing
+from datetime import date, datetime
+from http.client import HTTPException, HTTPSConnection
+
+from database import DatabaseError, connect
+
+# API-Football v3 ID -> canonical name, country, StatsBomb ID.
+LEAGUES = {
+    39: ("Premier League", "England", "2"),
+    140: ("La Liga", "Spain", "11"),
+    78: ("Bundesliga", "Germany", "9"),
+    135: ("Serie A", "Italy", "12"),
+    61: ("Ligue 1", "France", "7"),
+}
+DEMO = dict(key="demo", league="Synthetic demo", season="Demo", home="Northbank FC",
+            away="Harbour United", date="", source="Synthetic")
+
+
+class FixtureError(Exception):
+    """User-facing status without raw provider responses or request headers."""
+
+
+def configured():
+    return bool(os.environ.get("API_FOOTBALL_KEY", "").strip())
+
+
+def _fixture(key, league, season, home, away, day, source):
+    year = int(season[:4])
+    if (season != f"{year}/{year + 1}" or not 1900 <= year <= date.today().year
+            or not date(year, 7, 1) <= day < date(year + 1, 9, 1)
+            or day > date.today() or home == away
+            or not all(isinstance(s, str) and 0 < len(s.strip()) <= 120 for s in (home, away))):
+        raise ValueError
+    return dict(key=key, league=league, season=season, home=home, away=away,
+                date=day.isoformat(), source=source)
+
+
+def local_fixtures(path):
+    """Validate provider identity against the competition as well as the season."""
+    try:
+        with closing(connect(path, read_only=True)) as conn:
+            rows = conn.execute("""
+                SELECT m.id, src.key, c.source_ref, c.name, c.country, s.name,
+                       h.name, a.name, m.match_date
+                FROM matches m JOIN sources src ON src.id=m.source_id
+                JOIN seasons s ON s.id=m.season_id
+                JOIN competitions c ON c.id=s.competition_id AND c.source_id=m.source_id
+                JOIN teams h ON h.id=m.home_team_id JOIN teams a ON a.id=m.away_team_id
+                WHERE src.is_synthetic=0 ORDER BY m.match_date DESC, m.id""").fetchall()
+    except (DatabaseError, sqlite3.Error):
+        return []
+    fixtures = []
+    for mid, src, ref, league, country, season, home, away, day in rows:
+        if src == "dfl-idsse" and (ref, league, country) in (
+            ("DFL-COM-000001", "Bundesliga", "Germany"),
+            ("DFL-COM-000001", "1. Bundesliga", "Germany"),
+        ):
+            provider = "DFL"
+        elif src == "statsbomb" and (league, country, ref) in LEAGUES.values():
+            provider = "StatsBomb"
+        else:
+            continue
+        try:
+            fixtures.append(_fixture(f"local-{mid}", league, season, home, away,
+                                     date.fromisoformat(day), provider))
+        except (ValueError, TypeError):
+            continue
+    return fixtures
+
+
+def lookup(fixture_id: int):
+    """A single explicit, server-side request. Never follow redirects with credentials."""
+    key = os.environ.get("API_FOOTBALL_KEY", "").strip()
+    if not key:
+        raise FixtureError("API-Football is not configured. Choose a local fixture.")
+    if type(fixture_id) is not int or not 1 <= fixture_id <= 999_999_999:
+        raise FixtureError("Enter a valid API-Football fixture ID.")
+    conn = HTTPSConnection("v3.football.api-sports.io", timeout=8)
+    try:
+        conn.request("GET", f"/fixtures?id={fixture_id}", headers={"x-apisports-key": key})
+        response = conn.getresponse()
+        if response.status != 200:
+            raise FixtureError("API-Football lookup failed. Check access and quota.")
+        payload = json.loads(response.read(2_000_001))
+        if payload.get("errors"):
+            raise FixtureError("API-Football rejected this lookup. Check access and quota.")
+        [item] = payload["response"]
+        fixture, league = item["fixture"], item["league"]
+        name, country, _ = LEAGUES[league["id"]]
+        if (fixture["id"] != fixture_id or league["name"] != name or league["country"] != country
+                or fixture["status"]["short"] != "FT"):
+            raise ValueError
+        year = league["season"]
+        return _fixture(f"football-{fixture_id}", name, f"{year}/{year + 1}",
+                        item["teams"]["home"]["name"], item["teams"]["away"]["name"],
+                        datetime.fromisoformat(fixture["date"]).date(), "API-Football")
+    except (OSError, HTTPException):
+        raise FixtureError("API-Football is unavailable. Try a local fixture.") from None
+    except (TypeError, KeyError, ValueError, AttributeError, OverflowError, RecursionError):
+        raise FixtureError("Choose a finished match from a supported top-five league.") from None
+    finally:
+        conn.close()

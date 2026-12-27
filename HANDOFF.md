@@ -1,5 +1,42 @@
 # MatchLens V2.5 development handoff
 
+## Batch 6A · Local broadcast footage processing
+
+Implemented locally from baseline `15fb366`. [Footage studio](README.md#footage-studio)
+accepts MP4 and MOV clips up to 256 MiB. It verifies the selected fixture,
+requires confirmation of rights and match identity, and generates a silent
+preview of up to 60 seconds. The built-in fictional match exercises the
+decoder offline. The optional server-only API-Football lookup uses
+`API_FOOTBALL_KEY`. No database migration. No player inference or tactical
+export. No real video or private data belongs in Git.
+
+The browser uses `web/app/footage/page.tsx` and a streaming Next.js proxy.
+`api/fixtures.py` checks local or provider metadata. `api/footage.py` owns
+temporary files, job lifetime and seeking. `api/video_worker.py` retains
+source PTS and checks the output timeline. The read-only v1 API, V2 CLI
+and tracking path remain separate.
+
+Two implementation specialists handled UI and decoding. Claude Code
+selected Opus 5.5 for one read-only review of the scoped source. It raised
+five issues. Fixed preview slot exhaustion, non-square pixel scaling,
+discarded preroll in edited files, the timeout on paused video streams
+and repeated progress announcements. Added regression checks. The browser
+keyboard check now parks the pointer outside the pitch to isolate hover.
+
+Local verification passed with 288 Python tests, 43 web tests, five release
+fixtures, Ruff, Pyright, TypeScript, production build and both Bundesliga
+halves. Chrome and Playwright WebKit passed at 1440, 1024, 768, 390 and
+320 px. The fictional clip decoded 1200 frames over 60 seconds. Both
+browsers uploaded a generated file against an isolated test catalogue,
+verified the final two seconds from a 58-second offset and deleted the job.
+The normal catalogue was restored. Screenshots are in ignored `reports/6a/`.
+
+No eligible licensed broadcast or API-Football key was available. Real
+footage, live API access, physical phones, native screen readers and hosted
+CI remain unverified. The optional lookup was tested with mocked responses.
+Before relying on real footage, verify a permitted 60-second wide shot and
+its source timing. Batch 6B and publication each need separate approval.
+
 ## Batch 5D.1 · Analytics refinement
 
 Completed locally. SQLite migration 0003 adds a nullable lineup nickname.
@@ -397,6 +434,6 @@ match before rendering. The pinned adapter is in tracking/idsse.py.
 
 ## Next milestone
 
-Batch 6A (local broadcast import and background processing) is next and requires approval. See the
+Batch 6B (detection, tracking and pitch calibration) is next and requires approval. See the
 [web-first plan](ROADMAP.md#v25-status-and-web-first-plan), which also lists
 the V2.5 readiness checks that are still open.

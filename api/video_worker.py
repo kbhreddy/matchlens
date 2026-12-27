@@ -1,0 +1,287 @@
+"""One private, bounded decode job. Run in a subprocess, never in the API process."""
+
+import json
+import struct
+import sys
+from collections.abc import Iterator
+from contextlib import suppress
+from itertools import chain, pairwise
+from pathlib import Path
+from statistics import median
+from time import monotonic
+
+import av
+from av import logging as av_logging  # pyright: ignore[reportMissingModuleSource]
+from av.container import InputContainer
+from av.filter import Graph
+
+MAX_BYTES = 256 * 1024 * 1024
+MAX_PIXELS = 4096 * 2160
+MAX_FRAMES = 3600
+WINDOW = 60
+
+
+class Rejected(Exception):
+    """Only these short reason codes cross the worker boundary."""
+
+
+def _limit_process() -> None:
+    if sys.platform in ("darwin", "linux"):
+        import resource
+
+        for kind, cap in ((resource.RLIMIT_FSIZE, MAX_BYTES // 2), (resource.RLIMIT_CPU, 150)):
+            soft, hard = resource.getrlimit(kind)
+            if soft == resource.RLIM_INFINITY or soft > cap:
+                resource.setrlimit(kind, (cap, hard))
+
+
+def _peak_mb() -> float | None:
+    if sys.platform in ("darwin", "linux"):
+        import resource
+
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return round(peak / (1024**2 if sys.platform == "darwin" else 1024), 2)
+    return None
+
+
+def _check_size(width: int, height: int) -> None:
+    if min(width, height) < 2 or max(width, height) > 4096 or width * height > MAX_PIXELS:
+        raise Rejected("limit")
+
+
+def _frames(
+    source: InputContainer, video: av.VideoStream, *, from_start: bool = True
+) -> Iterator[tuple[int, av.VideoFrame]]:
+    previous = None
+    packets = discarded = presented = 0
+    for count, packet in enumerate(source.demux(video)):
+        if count > 2 * MAX_FRAMES + 64:
+            raise Rejected("limit")
+        if packet.is_corrupt or (packet.size and packet.pts is None):
+            raise Rejected("decode")
+        if packet.size:
+            packets += 1
+            discarded += int(packet.is_discard)
+        for frame in packet.decode():
+            _check_size(frame.width, frame.height)
+            pts = frame.pts
+            if (
+                frame.is_corrupt
+                or frame.decode_error_flags
+                or frame.time_base != video.time_base
+                or pts is None
+                or (previous is not None and pts <= previous)
+            ):
+                raise Rejected("decode")
+            previous = pts
+            presented += 1
+            yield pts, frame
+
+    # The MOV index follows edits, whereas video.frames includes samples before
+    # the edit. The decoder also consumes flagged preroll without presenting it.
+    if from_start and (packets < len(video.index_entries) or presented != packets - discarded):
+        raise Rejected("decode")
+
+
+def _filters(frame: av.VideoFrame, sar: float) -> tuple[Graph, int, int]:
+    """Scale once and bake quarter turns into pixels. Strip side data, including captions."""
+    rotation = frame.rotation
+    matrix = frame.side_data.get("DISPLAYMATRIX")
+    if matrix is not None:
+        a, b, _, c, d, *_ = struct.unpack("=9i", bytes(matrix))
+        if a * d - b * c <= 0:  # Reflections need more than a rotation.
+            raise Rejected("unsupported")
+    if rotation % 90:
+        raise Rejected("unsupported")
+    display = (frame.width * sar, frame.height)
+    scale = min(1, 1280 / max(display))
+    width, height = (max(2, 2 * round(n * scale / 2)) for n in display)
+    graph = Graph()
+    graph.threads = 2
+    nodes = [
+        graph.add_buffer(template=frame),
+        graph.add("scale", f"{width}:{height}"),
+        graph.add("setsar", "1"),
+        graph.add("format", "pix_fmts=yuv420p"),
+    ]
+    if abs(rotation) == 90:
+        nodes.append(graph.add("transpose", "clock" if rotation < 0 else "cclock"))
+        width, height = height, width
+    elif abs(rotation) == 180:
+        nodes.extend((graph.add("hflip"), graph.add("vflip")))
+    graph.link_nodes(*nodes, graph.add("sidedata", "mode=delete"), graph.add("buffersink"))
+    graph.configure()
+    return graph, width, height
+
+
+def _preview(job: Path, source: InputContainer, start: int) -> dict:
+    # The MOV demuxer also reads 3GP and still-image containers.
+    brand = source.metadata.get("major_brand", "")
+    if not brand.startswith(("iso", "mp4", "avc1", "qt  ", "M4V ", "MSNV")):
+        raise Rejected("unsupported")
+    videos = [v for v in source.streams.video if not v.disposition & v.disposition.attached_pic]
+    if len(videos) != 1 or videos[0].name not in {"h264", "hevc", "mpeg4"}:
+        raise Rejected("unsupported")
+    video = videos[0]
+    _check_size(video.cctx.width, video.cctx.height)
+    video.cctx.thread_count = 2
+    video.cctx.options = {"max_pixels": str(MAX_PIXELS), "err_detect": "explode"}
+    clock = video.time_base
+    if clock.numerator != 1 or clock.denominator <= 0:
+        raise Rejected("unsupported")
+
+    # Anchor to actual presentation, not the container start or nominal frame rate.
+    decoded = _frames(source, video)
+    first = next(decoded, None)
+    if first is None:
+        raise Rejected("invalid")
+    origin, template = first
+    sar = video.sample_aspect_ratio
+    begin = origin + start * clock.denominator
+    end = begin + WINDOW * clock.denominator
+    if start:
+        source.seek(begin, stream=video, backward=True)
+        decoded = _frames(source, video, from_start=False)
+    else:
+        decoded = chain([first], decoded)
+
+    graph, width, height = _filters(template, float(sar) if sar else 1)
+    pts: list[int] = []
+    progress = 0
+    final_ticks = 0
+    with av.open(job / "preview.mp4", "w", format="mp4") as output:
+        target = output.add_stream(
+            "libx264", options={"preset": "veryfast", "crf": "23", "flags": "+frame_duration"}
+        )
+        target.cctx.width, target.cctx.height = width, height
+        target.cctx.sample_aspect_ratio = 1
+        target.cctx.pix_fmt = "yuv420p"
+        target.cctx.thread_count = 2
+        target.cctx.max_b_frames = 0
+        target.time_base = target.cctx.time_base = clock
+        for index, (stamp, frame) in enumerate(decoded):
+            if stamp >= end:
+                break
+            if stamp < begin:
+                if index >= MAX_FRAMES:
+                    raise Rejected("limit")
+                continue
+            if len(pts) >= MAX_FRAMES:
+                raise Rejected("limit")
+            if (frame.width, frame.height, frame.rotation, frame.format.name) != (
+                template.width,
+                template.height,
+                template.rotation,
+                template.format.name,
+            ):
+                raise Rejected("unsupported")
+            pts.append(stamp)
+            graph.vpush(frame)
+            image = graph.vpull()
+            image.time_base = clock
+            image.pts = stamp - pts[0]
+            image.pict_type = 0
+            final_ticks = min(frame.duration, end - stamp)
+            image.duration = final_ticks
+            output.mux(target.encode(image))
+            percent = (stamp - begin) * 99 // (end - begin)
+            if percent > progress:
+                progress = percent
+                (job / "progress.txt").write_text(str(progress))
+        if not pts:
+            raise Rejected("start")
+        if final_ticks <= 0:
+            raise Rejected("decode")
+        output.mux(target.encode())
+
+    # Check the muxed timeline without a second full decode. B-frames are disabled
+    # in the preview, so packet order and presentation order must be identical.
+    with av.open(job / "preview.mp4", format="mov") as preview:
+        track = preview.streams.video[0]
+        times = [p.pts * p.time_base for p in preview.demux(video=0) if p.pts is not None]
+        expected = [(p - pts[0]) * clock for p in pts]
+        if times != expected or track.duration is None:
+            raise Rejected("decode")
+        span = track.duration * track.time_base
+        if span != (pts[-1] - pts[0] + final_ticks) * clock:
+            raise Rejected("decode")
+
+    intervals = [b - a for a, b in pairwise(pts)]
+    threshold = median(intervals) * 1.5 if intervals else 0
+    gaps = [i for i, delta in enumerate(intervals, 1) if delta > threshold]
+    ledger = {
+        "time_base": str(clock),
+        "origin_pts": origin,
+        "pts": pts,
+        "gap_indices": gaps,
+        "sample_aspect_ratio": str(sar) if sar else None,
+    }
+    (job / "frames.json").write_text(json.dumps(ledger))
+    return {
+        "duration_ms": round(span * 1000),
+        "width": width,
+        "height": height,
+        "rotation": template.rotation,
+        "frames": len(pts),
+        "first_pts": pts[0],
+        "last_pts": pts[-1],
+        "time_base": str(clock),
+        "gaps": len(gaps),
+    }
+
+
+def _run(job: Path, offset: str) -> None:
+    started = monotonic()
+    if not offset.isdecimal() or len(offset) > 3 or int(offset) > 600:
+        raise Rejected("start")
+    path = job / "source.mp4"
+    if path.is_symlink() or not path.is_file():
+        raise Rejected("invalid")
+    if path.stat().st_size > MAX_BYTES:
+        raise Rejected("limit")
+    (job / "progress.txt").write_text("0")
+    # Open a file handle ourselves. No protocol or external MOV data references.
+    options = {
+        "fflags": "-genpts+nofillin",
+        "protocol_whitelist": "none",
+        "enable_drefs": "0",
+        "use_absolute_path": "0",
+        "max_streams": "16",
+        "max_pixels": str(MAX_PIXELS),
+        "threads": "2",
+        "err_detect": "explode",
+    }
+    with path.open("rb") as handle:
+        try:
+            source = av.open(handle, "r", format="mov", options=options)
+        except (OSError, ValueError) as exc:
+            raise Rejected("invalid") from exc
+        with source:
+            report = _preview(job, source, int(offset))
+    report["processing_ms"] = round((monotonic() - started) * 1000)
+    report["peak_mb"] = _peak_mb()
+    (job / "report.json").write_text(json.dumps(report))
+    (job / "progress.txt").write_text("100")
+
+
+def main() -> int:
+    if len(sys.argv) != 3:
+        return 1
+    job = Path(sys.argv[1])
+    try:
+        av_logging.set_libav_level(-8)
+        _limit_process()
+        _run(job, sys.argv[2])
+        return 0
+    except Exception as exc:
+        reason = str(exc) if isinstance(exc, Rejected) else "decode"
+        with suppress(OSError):
+            (job / "error.txt").write_text(reason)
+        for name in ("preview.mp4", "frames.json", "report.json"):
+            with suppress(OSError):
+                (job / name).unlink()
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

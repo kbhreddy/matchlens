@@ -2,3 +2,4 @@
 httpx2==2.18.2
 ruff==0.17.8
 pyright==1.1.414
+-r requirements-video.txt

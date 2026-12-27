@@ -173,6 +173,9 @@ async function analytics(page, button, width) {
   await snap("players");
 
   await button("Passing").click();
+  // Keyboard focus scrolls the pitch on narrow screens. Park the pointer
+  // outside it so hover cannot independently isolate a different player.
+  await page.mouse.move(0, 0);
   const node = page.getByRole("button", {
     name: "#2 Max, 20 passes",
     exact: true,
@@ -196,6 +199,7 @@ async function analytics(page, button, width) {
   await page.keyboard.press("Escape");
   await page.getByText("Select a player to see who they pass with.").waitFor();
   await page.getByRole("slider").press("Home");
+  await page.getByText("6 connections drawn").waitFor();
   assert.equal(await page.locator(".edge").count(), 6);
   await button("#2 Max").click();
   assert.equal(await page.locator(".edge.incoming").count(), 2);

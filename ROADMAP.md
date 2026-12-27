@@ -24,7 +24,8 @@ TypeScript over FastAPI). The Python desktop Studio stays the reference for
 tactical accuracy. Keep the V2 CLI and JSON contracts stable and apply the
 [Big Five requirement](PROJECT_PLAN.md#permanent-competition-scope) throughout.
 
-Batch 5D.1 is complete locally. Each subsequent batch needs separate approval.
+Batch 6A is implemented locally and verified with synthetic footage.
+The permitted broadcast trial is still open. Each new batch needs approval.
 
 | Order | Work | Acceptance check |
 | --- | --- | --- |
@@ -33,7 +34,7 @@ Batch 5D.1 is complete locally. Each subsequent batch needs separate approval.
 | 5C · Complete locally | Web Tactical Studio with synchronized playback and seeking. | Compare positions, sample times, gaps, ball state, restarts and events with the desktop reference after seeks and frame steps. |
 | 5D · Complete locally | Match dashboards and directed passing networks. | Reconcile counts and edges with API evidence. Distinguish missing coverage from zero. |
 | 5D.1 · Complete locally | Match-specific labels, clearer passing networks and mobile controls. | Preserve graph weights and analytics, handle disputed shirts and check Chrome and WebKit. |
-| 6A | Local broadcast import and background processing. | Verify rights and fixture, preview 60 seconds and preserve source timestamps through decode. |
+| 6A · Built locally | Local broadcast import, background processing and optional API-Football fixture lookup. | Synthetic preview and timestamps verified. Repeat with one permitted real clip and check live provider access. |
 | 6B | Detect and track players and ball, calibrate the camera and review shirt numbers. | Measure detection errors, track switches, pitch error and identity coverage against manual labels. |
 | 6C | Reconstruct visible play and export a synchronized tactical video. | Check pass pairs, movement estimates, coverage and overlay timing against the source and independent annotations. |
 | 7 | PostgreSQL, Docker and private beta preparation. | Same query results on both databases. Images exclude private data. |
