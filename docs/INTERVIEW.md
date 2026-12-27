@@ -30,6 +30,69 @@ what you checked and which reviewer findings changed the implementation.
    penalty restart and goal. Describe one limitation of the selected player
    chart, including what happens when the window changes.
 
+## Match analytics and passing networks
+
+**The graph.** A passing network is a directed, weighted graph. Each node is
+a player; an edge A→B weighs the completed passes A played to B. A→B and
+B→A are different edges. An edge needs a completed pass with two known,
+different players. The weights therefore sum to completed passes minus the
+"unlinked" ones, and the page shows both so the sum can be checked.
+
+**Accuracy.** Completed divided by attempts with a known outcome. StatsBomb
+marks a completed pass by leaving the outcome out; "Unknown" stays unknown
+and leaves the denominator. No attempts gives no percentage, not 0%.
+
+**Where aggregation happens.** SQL selects one match's passes joined to
+names. Python filters by period and minute and calls the same reducer as the
+command-line analysis. I could have written `GROUP BY` queries, but then two
+definitions could drift. About a thousand rows per match makes this cheap
+(about 5 ms locally). The browser gets roughly 3 KB compressed instead of
+every pass. Shots number a few dozen, so the browser reads them from the
+event endpoint and sums xG itself; it warns if a page was truncated.
+
+**Coordinates.** StatsBomb uses a 120 × 80 pitch with each team attacking
+left to right, so one team can be drawn at a time without flipping. DFL
+tracking uses metres. They come from different matches and are never mixed.
+A node is the mean start of open-play passes. It shows where someone played
+passes from, not where they stood.
+
+**Trace a request.** web/app/match/Passing.tsx → web/app/data.ts →
+web/app/api/v1/[...parts]/route.ts → api/app.py → database/queries.py
+`passing` → passing.py `_team_report` → back to the SVG. Arrow offsets and
+node nudging in web/app/analytics.ts change the picture, never the numbers.
+
+**Coverage.** "Bounded" means the event file has both halves from start to
+end, so an absent count is zero. "Partial" shows only what was observed.
+This is why a dash and a 0 differ.
+
+**Testing.** Synthetic rows cover direction, missing players, self passes,
+filters, restarts and coverage. A reconciliation test compares the endpoint
+with the Python report on real local files; it skips in CI, where private
+data is absent. Browser tests mock the states synthetic data cannot produce.
+
+**Real defects from review.** Node labels took the last word of a legal
+name, so Sergio Agüero appeared as "Castillo". The fix shows shirt numbers
+and full names, because guessing a surname rule is unreliable. Throw-ins
+and corners had pulled full-backs to the touchline; positions now use open
+play. Ask yourself why all reconciliation tests passed with both defects.
+
+**Limits.** Event data has no off-ball movement, pressure on the receiver or
+intended target of a failed pass. Volume is not quality: defenders
+exchanging passes make heavy edges. Pass share is not possession. xG is the
+provider's model; MatchLens does not train one.
+
+**Model questions.**
+
+- *Why is `network_passes` separate from `completed`?* A completed pass with
+  an unknown recipient counts as completed but cannot form an edge.
+- *Why ids and not names?* Names repeat and change; a substitute is a
+  different node from the player replaced.
+- *What would you change at season scale?* Aggregate in SQL or precompute
+  per match, keeping this reducer as the reference test.
+
+**Practise.** Explain `_team_report` line by line. Add a "progressive pass"
+filter on paper: what definition, which fields, which tests?
+
 ## Trace one request on a whiteboard
 
 - SQLite stores identity, fixture summaries and tracking references. Why

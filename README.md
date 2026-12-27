@@ -502,7 +502,13 @@ npm start
 
 Open [MatchLens](http://127.0.0.1:3000). Search by team or filter by
 competition and season. On a phone swipe the fixture list horizontally.
-The score is the final result. Select **Open Studio** on a tracking fixture
+The score is the final result. Matches with imported events have Overview,
+Stats, Players, Passing and Shots views. In Passing, arrows run from passer
+to recipient; choose a team, half or minute range and the minimum passes
+per connection. A node sits at the player's mean open-play pass start (three
+or more), which is neither a tracked position nor a formation. Dashes mean
+unknown. The Köln–Bayern fixture has tracking but no full-match events, so
+those views say so. Select **Open Studio** on a tracking fixture
 or open [Studio](http://127.0.0.1:3000/#studio) with the local Bundesliga
 fixture imported. Use H1 or H2 and enter a time relative to the first sample
 of that half. Arrow keys on the timeline step one sample. Escape closes the

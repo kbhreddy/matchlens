@@ -1,5 +1,33 @@
 # MatchLens V2.5 development handoff
 
+## Batch 5D · Analytics dashboards and passing networks
+
+Match Centre now has Overview, Stats, Players, Passing, Shots and Squads
+tabs (plus Tactical view with tracking). One new endpoint,
+`GET /api/v1/matches/{id}/passing`, feeds database rows through the team
+reducer in `passing.py`; `/stats` gained `shot_assists`. Shots and the
+timeline reuse `/events`. No schema change or new dependency. The
+[plan and contract](docs/superpowers/plans/2026-12-27-batch-5d-analytics.md)
+records the decisions.
+
+Verified: 257 Python tests, 36 web tests, five release fixtures, Ruff,
+Pyright, typecheck, production build, browser checks at 1440, 1024, 768,
+390 and 320 px and the Bundesliga Studio browser check. On all five local
+Premier League matches, edges and totals equal `passing.analyze_passes`.
+Screenshots stay in ignored `reports/5d/`.
+
+Independent review (Claude Opus) found no blocking defects and two
+interpretation errors, both fixed: node labels guessed surnames from full
+legal names, and set pieces pulled node positions to the touchlines.
+
+Open: StatsBomb nicknames and substitute shirt numbers are not imported,
+so nodes use numbers or initials. The data keeps the provider spelling
+`N''Golo Kanté`. A full-match network is dense at low thresholds. Filtered
+windows have no Python reference (checked by tests and one SQL spot
+check). Own goals, staff cards and missing xG occur only in synthetic
+tests. Safari, Firefox, physical touch devices and screen readers are
+unverified, as is hosted CI. No publication approved. 6A not started.
+
 ## 5C follow-up · Jersey visibility and display motion
 
 The web renderer used to hide shirt labels below a 3.2 m separation.
