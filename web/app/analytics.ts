@@ -1,5 +1,5 @@
 // Pure analytics logic. Erasable TypeScript only: node --test imports this file.
-import type { Edge, MatchEvent } from "./data";
+import type { Edge, MatchEvent, PassPlayer } from "./data";
 
 export const show = (value: number | null | undefined, digits = 0) =>
   value == null ? "—" : value.toFixed(digits);
@@ -86,6 +86,47 @@ export function splitEdges(edges: Edge[], min: number) {
     shown,
     hidden: rest.length,
     hiddenPasses: rest.reduce((sum, e) => sum + e.weight, 0),
+  };
+}
+
+export function networkView(
+  edges: Edge[],
+  placed: ReadonlySet<number>,
+  filtered: boolean,
+  minimum: number | null,
+  focus: number | null,
+) {
+  const canDraw = (e: Edge) => placed.has(e.sender) && placed.has(e.recipient);
+  // Target up to 22 arrows on first view. Raise the minimum past the first
+  // excess weight, keeping every tie at the strongest drawable weight.
+  const weights = edges
+    .filter(canDraw)
+    .map((e) => e.weight)
+    .sort((a, b) => b - a);
+  const heaviest = Math.max(1, ...edges.map((e) => e.weight));
+  const initial = Math.min(
+    weights[0] ?? heaviest,
+    Math.max(filtered ? 2 : 5, (weights[22] ?? 0) + 1),
+  );
+  const min = Math.min(heaviest, minimum ?? initial);
+  const { shown, hidden, hiddenPasses } = splitEdges(edges, min);
+  const mapped = shown.filter(canDraw);
+  const drawn =
+    focus === null
+      ? mapped
+      : mapped.filter((e) => e.sender === focus || e.recipient === focus);
+  return {
+    min,
+    heaviest,
+    hidden,
+    hiddenPasses,
+    drawn,
+    unplaced: shown.length - mapped.length,
+    sent: drawn.reduce((n, e) => n + (e.sender === focus ? e.weight : 0), 0),
+    received: drawn.reduce(
+      (n, e) => n + (e.recipient === focus ? e.weight : 0),
+      0,
+    ),
   };
 }
 
@@ -218,10 +259,22 @@ export function passingQuery(filter: {
   return query && "?" + query;
 }
 
+export function passLabel(
+  player: Pick<PassPlayer, "shirt_number" | "name" | "nickname">,
+  full = false,
+) {
+  const { shirt_number, name, nickname } = player;
+  const label = full
+    ? name?.trim() || nickname?.trim()
+    : nickname?.trim() || name?.trim();
+  const shirt = shirt_number == null ? "" : "#" + shirt_number + " ";
+  return shirt + (label || "Unnamed player");
+}
+
 // Provider names are full legal names, so a "surname" guess mislabels real players.
 export function marker(shirt: number | null, name: string | null) {
   if (shirt !== null) return String(shirt);
-  const words = name?.split(" ") ?? [];
+  const words = name?.split(/\s+/).filter(Boolean) ?? [];
   const last = words.length > 1 ? words[words.length - 1][0] : "";
   return words.length ? words[0][0] + last : "\u2013";
 }

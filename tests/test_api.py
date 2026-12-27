@@ -458,7 +458,7 @@ class EventAndLineupTests(ApiCase):
                          (self.ids["alpha"], "Alpha", "home"))
         self.assertEqual(alpha["players"][0], {
             "player_id": self.ids["a2"], "source_ref": "102", "name": "Amy Mid",
-            "shirt_number": 8, "position": "Center Midfield", "starter": True})
+            "nickname": None, "shirt_number": 8, "position": "Center Midfield", "starter": True})
         self.assertEqual([p["player_id"] for p in alpha["players"]],
                          [self.ids["a2"], self.ids["a1"]])
         self.assertEqual((beta["players"][1]["shirt_number"], beta["players"][1]["position"],

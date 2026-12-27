@@ -225,7 +225,7 @@ def lineups(conn, match_id):
     if row is None:
         return None
     entries = _rows(conn, """SELECT l.team_id, p.id AS player_id, p.source_ref, p.name,
-            l.shirt_number, l.position, l.starter
+            l.nickname, l.shirt_number, l.position, l.starter
         FROM lineups l JOIN players p ON p.id = l.player_id WHERE l.match_id = ?
         ORDER BY l.starter DESC, l.shirt_number IS NULL, l.shirt_number, p.id""", (match_id,))
     return dict(_identity(row), lineup_coverage=row["lineup_coverage"], teams=[
@@ -385,8 +385,10 @@ def stats(conn, match_id):
         passes = recorded("e.player_id, r.completed, r.goal_assist, r.shot_assist", "passes r")
         credits = recorded("r.player_id, r.metric, r.is_staff", "event_credits r")
     squad = _rows(conn, f"""SELECT DISTINCT appearance.team_id, p.id AS player_id,
-            p.source_ref, p.name
+            p.source_ref, p.name, l.nickname, l.shirt_number
         FROM {APPEARANCES} JOIN players p ON p.id = appearance.player_id
+        LEFT JOIN lineups l ON l.match_id = appearance.match_id
+            AND l.team_id = appearance.team_id AND l.player_id = appearance.player_id
         WHERE appearance.match_id = ? ORDER BY p.id""", (match_id,))
     report = _reporter(coverage)
 
@@ -401,7 +403,8 @@ def stats(conn, match_id):
         for person in (p for p in squad if p["team_id"] == team_id):
             theirs = _matching(own, "player_id", person["player_id"])
             players.append(dict(
-                {key: person[key] for key in ("player_id", "source_ref", "name")},
+                {key: person[key] for key in
+                 ("player_id", "source_ref", "name", "nickname", "shirt_number")},
                 **_line(*theirs, report)))
         teams.append(dict(
             team_id=team_id, name=row[f"{side}_name"], side=side,
@@ -430,15 +433,16 @@ def _network(team, records, names, lineup, restarts, report):
     players = []
     for player in reduced["players"]:
         pid = player["player_id"]
-        entry = lineup.get(pid, {})
+        entry = lineup.get((team.team_id, pid), {})
         # Set pieces would drag takers to the flags and touchlines, so they do not place nodes.
         starts = [r.start for r in records
                   if r.player_id == pid and r.start and r.event_id not in restarts]
         x, y = ((sum(axis) / len(starts) for axis in zip(*starts, strict=True))
                 if len(starts) >= MIN_LOCATED else (None, None))
         players.append(dict(
-            player_id=pid, name=player["name"], shirt_number=entry.get("shirt_number"),
-            position=entry.get("position"), starter=entry.get("starter"),
+            player_id=pid, name=player["name"], nickname=entry.get("nickname"),
+            shirt_number=entry.get("shirt_number"), position=entry.get("position"),
+            starter=entry.get("starter"),
             **_pass_figures(player, report),
             received=report(sum(r.completed is True and r.player_id is not None
                                 and r.recipient_id == pid != r.player_id for r in records)),
@@ -481,9 +485,9 @@ def passing(conn, match_id, *, period, minute_from, minute_to):
         r["recipient_id"], r["outcome"],
         None if r["completed"] is None else bool(r["completed"]),
         _location(r["x"], r["y"]), _location(r["end_x"], r["end_y"])) for r in selected]
-    lineup = {entry["player_id"]: entry for entry in _rows(conn,
-              "SELECT player_id, shirt_number, position, starter FROM lineups WHERE match_id = ?",
-              (match_id,))}
+    lineup = {(entry["team_id"], entry["player_id"]): entry for entry in _rows(conn,
+              """SELECT team_id, player_id, nickname, shirt_number, position, starter
+                 FROM lineups WHERE match_id = ?""", (match_id,))}
 
     restarts = {r["source_ref"] for r in selected if r["subtype"] in RESTARTS}
     teams = []

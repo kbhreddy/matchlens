@@ -59,6 +59,22 @@ class PassingCase(ApiCase):
 
 
 class NetworkTests(PassingCase):
+    def test_lineups_and_passing_share_nickname_only_for_same_match_and_team(self):
+        self.sql("UPDATE lineups SET nickname = ? WHERE match_id = ? AND player_id = ?",
+                 "Ace", self.ids["bounded"], self.ids["a1"])
+        self.add("a2", "a1")
+        self.add("b1", "a1", team="beta")
+        self.add("a1", match="partial")
+        lineup = self.get(f"/matches/{self.ids['bounded']}/lineups")["teams"][0]
+        stats = self.get(f"/matches/{self.ids['bounded']}/stats")["teams"][0]
+        for team in (lineup, self.team(), stats):
+            player = self.player(team, "a1")
+            self.assertEqual((player["name"], player["nickname"]), ("Ann Striker", "Ace"))
+            self.assertEqual(player["shirt_number"], self.player(lineup, "a1")["shirt_number"])
+        self.assertIsNone(self.player(self.team("partial", side=1), "a1")["nickname"])
+        other_team = self.player(self.team(side=1), "a1")
+        self.assertEqual((other_team["nickname"], other_team["shirt_number"]), (None, None))
+
     def test_edges_are_directed_and_ordered(self):
         for _ in range(2):
             self.add("a1", "a2")

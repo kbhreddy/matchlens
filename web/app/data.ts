@@ -20,6 +20,7 @@ export type Lineups = {
     name: string;
     players: {
       player_id: number;
+      nickname?: string | null;
       shirt_number: number | null;
       name: string | null;
       starter: boolean;
@@ -47,6 +48,8 @@ export type StatLine = {
 export type PlayerStats = StatLine & {
   player_id: number;
   name: string | null;
+  nickname?: string | null;
+  shirt_number: number | null;
 };
 export type TeamStats = StatLine & {
   team_id: number;
@@ -85,6 +88,7 @@ export type Edge = { sender: number; recipient: number; weight: number };
 export type PassPlayer = {
   player_id: number;
   name: string | null;
+  nickname?: string | null;
   shirt_number: number | null;
   position: string | null;
   starter: boolean | null;

@@ -60,7 +60,9 @@ the underlying observations support them.
 
 Studio (5C) uses structured tracking. Dashboards (5D) use recorded StatsBomb
 events. Passing is aggregated on the server through the `passing.py`
-reducer; shot and timeline views reuse the paged event endpoint. Video work
+reducer. Shot and timeline views reuse the paged event endpoint. Batch 5D.1
+adds optional lineup metadata keyed by match, team and player. The browser
+filters drawn links independently of the analytics totals. Video work
 starts in 6A after separate approval.
 
 The standalone Python engine supports local event analysis, comparable match reports, spatial shot and pass maps, cumulative xG and directed player networks. [Release verification](RELEASE.md) describes how to reproduce the checks. The [roadmap](ROADMAP.md) records the individual batches.

@@ -6,7 +6,9 @@ Every import is one transaction and returns "inserted", "updated" or "unchanged"
 import json
 import os
 import sqlite3
+from collections import defaultdict
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from hashlib import file_digest, sha256
 from pathlib import Path
@@ -203,13 +205,23 @@ def _details(event, kind):
     return data if isinstance(data, dict) else {}
 
 
+@dataclass
+class _LineupEntry:
+    team: str
+    shirt: int | None
+    position: str | None
+    starter: int
+    nickname: str | None = None
+    lineup_shirt: int | None = None
+
+
 def _read_events(events, team_refs):
     """Columns for every source event, plus the players and lineups they name."""
     records, players, lineups, seen = [], {}, {}, set()
 
     def line_up(ref, team, shirt, position, starter):
         _require(ref not in lineups, f"Player {ref} is listed twice in the lineups")
-        lineups[ref] = (team, shirt, position, starter)
+        lineups[ref] = _LineupEntry(team, shirt, position, starter)
 
     for sequence, event in enumerate(events):
         eid, kind = event["id"], _name(event["type"])
@@ -250,8 +262,64 @@ def _read_events(events, team_refs):
     return records, players, lineups
 
 
+def _enrich_lineups(squads, teams, players, lineups):
+    """Only the event feed establishes starters and used substitutes."""
+    remaining = dict(teams)
+    seen = set()
+    _require(isinstance(squads, list) and len(squads) == len(remaining),
+             "Expected lineups for both teams")
+    for squad in squads:
+        team = str(_count(squad["team_id"]))
+        _require(team in remaining, "Unknown or duplicate lineup team")
+        name = remaining.pop(team)
+        _require(squad.get("team_name", name) == name, "Lineup team name conflict")
+        _require(isinstance(squad["lineup"], list), "Expected a lineup list")
+        for person in squad["lineup"]:
+            pid = _count(person["player_id"])
+            _require(pid is not None and pid not in seen, "Invalid or duplicate lineup player")
+            seen.add(pid)
+            ref = str(pid)
+            if ref not in lineups:
+                continue
+            entry = lineups[ref]
+            _require(entry.team == team, f"Lineup team conflict for player {ref}")
+            full_name = person.get("player_name")
+            _require(full_name is None or players[ref] is None or full_name == players[ref],
+                     f"Lineup name conflict for player {ref}")
+            shirt = person.get("jersey_number")
+            if shirt is not None:
+                _require(_count(shirt) is not None, f"Invalid shirt number for player {ref}")
+                entry.lineup_shirt = shirt
+            nickname = person.get("player_nickname")
+            if nickname is not None:
+                _require(isinstance(nickname, str), f"Invalid nickname for player {ref}")
+                entry.nickname = nickname.strip() or None
+
+
+def _resolve_shirts(lineups):
+    """Check every claim before discarding any conflicting number."""
+    claims = defaultdict(set)
+    for ref, player in lineups.items():
+        for number in (player.shirt, player.lineup_shirt):
+            if number is not None:
+                claims[player.team, number].add(ref)
+        if player.shirt is None:
+            player.shirt = player.lineup_shirt
+        elif player.lineup_shirt not in (None, player.shirt):
+            player.shirt = None
+
+    duplicates = False
+    for (_, number), refs in claims.items():
+        if len(refs) > 1:
+            duplicates = True
+            for ref in refs:
+                if lineups[ref].shirt == number:
+                    lineups[ref].shirt = None
+    return duplicates
+
+
 def _lineup_coverage(lineups, team_refs):
-    if all(sum(t == team and starter for t, _, _, starter in lineups.values()) == 11
+    if all(sum(p.team == team and p.starter for p in lineups.values()) == 11
            for team in team_refs):
         return "starters_and_used_substitutes"
     return "partial" if lineups else "unavailable"
@@ -268,12 +336,20 @@ def import_statsbomb_match(conn, competition_id, season_id, match_id, data_dir) 
         match = find_match(
             load_json(Path(data_dir) / "matches" / str(competition_id) / f"{season_id}.json"),
             match_id)
-        content_hash = _hash(IMPORTER_VERSION, match, events)
-
         sides = (result.home, result.away)
         teams = [(str(t.team_id), t.name) for t in sides]
         team_refs = [ref for ref, _ in teams]
         records, players, lineups = _read_events(events, team_refs)
+        path = Path(data_dir) / "lineups" / f"{match_id}.json"
+        extra = []
+        if path.exists():
+            squads = load_json(path)
+            _enrich_lineups(squads, teams, players, lineups)
+            extra.append(squads)
+        if _resolve_shirts(lineups):
+            # Reimport old duplicate shirts without invalidating clean event-only data.
+            extra.append("ambiguous-shirts-v1")
+        content_hash = _hash(IMPORTER_VERSION, match, events, *extra)
         for row in rows.values():
             for pid in row["credits"].values():
                 if pid is not None:
@@ -283,10 +359,11 @@ def import_statsbomb_match(conn, competition_id, season_id, match_id, data_dir) 
             def player_id(value):
                 return None if value is None else player_ids[str(value)]
 
-            for ref, (team, shirt, position, starter) in lineups.items():
+            for ref, entry in lineups.items():
                 _insert(conn, "lineups", dict(
-                    match_id=stored_match, player_id=player_ids[ref], team_id=team_ids[team],
-                    shirt_number=shirt, position=position, starter=starter))
+                    match_id=stored_match, player_id=player_ids[ref], team_id=team_ids[entry.team],
+                    nickname=entry.nickname, shirt_number=entry.shirt, position=entry.position,
+                    starter=entry.starter))
             for columns, team, player, data in records:
                 eid = columns["source_ref"]
                 event_id = _insert(conn, "events", dict(

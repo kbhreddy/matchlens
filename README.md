@@ -437,13 +437,22 @@ In a uv-managed environment use `uv pip install -r requirements-api.txt`.
 schema version and row counts. Imports are safe to repeat: an unchanged input
 writes nothing and a changed one replaces that match in one transaction.
 
+Schema 3 adds match-specific nicknames. Stop the old API, run
+`python -m database init` to upgrade an existing database or run
+`python -m database import-local` to upgrade and refresh real fixtures,
+then restart the API. [Optional lineup files](data/SOURCE.md#optional-match-lineups)
+add provider nicknames and missing shirt numbers for starters and used
+substitutes. The importer checks team and player IDs. It leaves disputed
+numbers unknown and keeps the recorded name. Removing a lineup file and
+reimporting returns that match to event-only labels.
+
 The database is `data/local/matchlens.db` (git-ignored). Override it with
 `MATCHLENS_DB` or `--db`, and the raw data folder with `MATCHLENS_DATA_DIR`.
 Treat a database holding real matches like the raw files: do not commit,
 upload or share it.
 
 Endpoints sit under `/api/v1`: `health`, `competitions`, `seasons`, `matches`,
-`matches/{id}` with `stats`, `events`, `lineups` and `tracking`, `teams` and
+`matches/{id}` with `stats`, `events`, `lineups`, `passing` and `tracking`, `teams` and
 `players`. `/docs` documents parameters and response models. Its page loads
 the Swagger UI assets from a public CDN, so it needs a connection to render.
 
@@ -504,8 +513,14 @@ Open [MatchLens](http://127.0.0.1:3000). Search by team or filter by
 competition and season. On a phone swipe the fixture list horizontally.
 The score is the final result. Matches with imported events have Overview,
 Stats, Players, Passing and Shots views. In Passing, arrows run from passer
-to recipient; choose a team, half or minute range and the minimum passes
-per connection. A node sits at the player's mean open-play pass start (three
+to recipient. Choose a team, half or minute range and the minimum passes
+per connection. The default aims for up to 22 arrows and keeps ties at the
+strongest weight. Lower the minimum to reveal more links. Select a player
+to isolate outgoing (solid) and incoming (dashed) passes. The pitch counts
+only visible arrows. The player panel includes every recorded connection
+within the chosen time range. Clear selection or press Escape to return.
+Use `/?match=<local-id>&view=passing` to open a specific network.
+A node sits at the player's mean open-play pass start (three
 or more), which is neither a tracked position nor a formation. Dashes mean
 unknown. The Köln–Bayern fixture has tracking but no full-match events, so
 those views say so. Select **Open Studio** on a tracking fixture

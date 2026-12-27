@@ -1,5 +1,38 @@
 # MatchLens V2.5 development handoff
 
+## Batch 5D.1 · Analytics refinement
+
+Completed locally. SQLite migration 0003 adds a nullable lineup nickname.
+Optional [pinned squads](data/SOURCE.md#optional-match-lineups) enrich the
+Players, Squads and Passing views. The five Premier League fixtures now
+show all 29 used substitutes' numbers and 49 nickname entries. One starter
+has conflicting shirt numbers, so the app uses initials. DFL is unchanged.
+Run `python -m database import-local` before restarting the API on another
+checkout. The local preview accepts `/?match=<local-id>&view=passing`.
+
+The network starts with fewer arrows on crowded pitches. Selection isolates
+the player's passes, with dashed incoming lines, solid outgoing lines and
+separate visible counts. The full player panel retains all connections.
+The phone fixture strip follows selection. The missing favicon now resolves.
+
+Independent review by GPT-6.2 Sol found that duplicate shirts could survive
+event-only or conflicting multi-source imports. The importer now considers
+all participating teammates' claims together. A regression test reproduced
+the failure before the fix and passed afterward.
+
+Verified locally with 265 Python tests, 39 web tests, five release fixtures,
+Ruff, Pyright, TypeScript, a production build and the Bundesliga replay check.
+Compared to the pre-migration backup, statistics matched on all eight fixtures.
+Pass edges and coordinates matched for each half and the full match on all
+five Premier League fixtures. Repeat import changed no rows. Chrome and
+Playwright WebKit passed synthetic and real-fixture checks at 1440, 1024,
+768, 390 and 320 px. Local screenshots stay in ignored `reports/5d1/`.
+
+Safari loaded the catalogue and passing endpoint successfully. Native Safari
+automation is disabled, so its full interaction suite remains unverified.
+Physical devices, Firefox, screen readers and hosted CI remain unchecked.
+No publication approved. Batch 6A requires separate approval.
+
 ## Batch 5D · Analytics dashboards and passing networks
 
 Match Centre now has Overview, Stats, Players, Passing, Shots and Squads
@@ -20,7 +53,7 @@ Independent review (Claude Opus) found no blocking defects and two
 interpretation errors, both fixed: node labels guessed surnames from full
 legal names, and set pieces pulled node positions to the touchlines.
 
-Open: StatsBomb nicknames and substitute shirt numbers are not imported,
+At the end of 5D, StatsBomb nicknames and substitute shirt numbers were absent,
 so nodes use numbers or initials. The data keeps the provider spelling
 `N''Golo Kanté`. A full-match network is dense at low thresholds. Filtered
 windows have no Python reference (checked by tests and one SQL spot
@@ -364,6 +397,6 @@ match before rendering. The pinned adapter is in tracking/idsse.py.
 
 ## Next milestone
 
-Batch 5D (dashboards and passing networks) is next and requires approval. See the
+Batch 6A (local broadcast import and background processing) is next and requires approval. See the
 [web-first plan](ROADMAP.md#v25-status-and-web-first-plan), which also lists
 the V2.5 readiness checks that are still open.

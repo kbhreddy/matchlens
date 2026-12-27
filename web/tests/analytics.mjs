@@ -3,7 +3,9 @@ import test from "node:test";
 import {
   arrow,
   moments,
+  networkView,
   nudge,
+  passLabel,
   partners,
   passingQuery,
   percent,
@@ -142,6 +144,39 @@ test("the threshold counts what it hides", () => {
   assert.equal(hiddenPasses, 3);
 });
 
+test("dense networks start with the strongest links, preserving ties and manual choices", () => {
+  const placed = new Set([1, 2, 3, 4, 5, 6]);
+  const dense = [...placed].flatMap((sender) =>
+    [...placed].filter((id) => id !== sender).map((recipient) => ({
+      sender, recipient, weight: sender + 4,
+    })),
+  );
+  const auto = networkView(dense, placed, false, null, null);
+  assert.equal(auto.min, 7);
+  assert.equal(auto.drawn.length, 20);
+  assert.equal(auto.hiddenPasses, 55);
+  assert.equal(networkView(dense, placed, false, 1, null).drawn.length, 30);
+  const tied = dense.map((e) => ({ ...e, weight: 8 }));
+  assert.equal(networkView(tied, placed, false, null, null).drawn.length, 30);
+  assert.equal(networkView([], placed, false, null, null).min, 1);
+});
+
+test("focus isolates mapped links and their directed pass counts without changing team coverage", () => {
+  const placed = new Set([1, 2, 3]);
+  const all = [...edges, { sender: 3, recipient: 2, weight: 3 },
+    { sender: 4, recipient: 1, weight: 6 }];
+  const view = networkView(all, placed, true, null, 1);
+  assert.equal(view.min, 2);
+  assert.deepEqual(view.drawn, edges.slice(0, 3));
+  assert.equal(view.sent, 5);
+  assert.equal(view.received, 6);
+  assert.equal(view.unplaced, 1);
+  assert.equal(view.hiddenPasses, 1);
+  assert.equal(networkView(all, placed, true, null, null).drawn.length, 4);
+  assert.equal(networkView(all, placed, true, null, 4).drawn.length, 0);
+  assert.equal(networkView(all, placed, false, null, 3).drawn.length, 0);
+});
+
 test("partners are directed, and the top partner counts both directions", () => {
   const p = partners(edges, 1);
   assert.deepEqual(
@@ -219,4 +254,15 @@ test("a player without a shirt number is marked by initials, not a surname", () 
   assert.equal(marker(null, "Sergio Leonel Ag\u00fcero del Castillo"), "SC");
   assert.equal(marker(null, "Oscar"), "O");
   assert.equal(marker(null, null), "\u2013");
+  assert.equal(marker(null, "  "), "\u2013");
+  assert.equal(marker(null, "  Ada   Dee  "), "AD");
+});
+
+test("passing labels prefer supplied nicknames and retain the full provider identity on request", () => {
+  const player = { shirt_number: 7, nickname: "Jay", name: "Jordan Alex Doe" };
+  assert.equal(passLabel(player), "#7 Jay");
+  assert.equal(passLabel(player, true), "#7 Jordan Alex Doe");
+  assert.equal(passLabel({ ...player, nickname: " " }), "#7 Jordan Alex Doe");
+  assert.equal(passLabel({ ...player, name: null }, true), "#7 Jay");
+  assert.equal(passLabel({ shirt_number: null, name: null }), "Unnamed player");
 });

@@ -1,0 +1,96 @@
+/* Keep the touch target larger than the visible badge, inside the node gap. */
+.passing .node circle.hit {
+  r: 6px;
+  stroke: none;
+  fill: transparent;
+}
+.passing .node:focus {
+  outline: none;
+}
+.passing .node:focus-visible circle.hit {
+  stroke: white;
+  stroke-width: 0.55;
+}
+.passing .node[data-muted="true"]:not(:focus-visible, :hover) circle:not(.hit) {
+  stroke: #a6c7c6;
+  stroke-width: 0.4;
+  fill: #103a37;
+}
+.passing .edge.incoming path {
+  stroke: white;
+  stroke-dasharray: 2 1.1;
+}
+.passing .edge.incoming polygon {
+  fill: white;
+}
+.networkReadout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-top: 8px;
+  border: var(--edge);
+  border-radius: 14px;
+  background: #020d1866;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.networkReadout strong {
+  color: white;
+  font-size: 14px;
+}
+.networkReadout .directions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+.directions span {
+  color: var(--team);
+}
+.directions .incoming {
+  color: white;
+}
+.directions span::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  border-top: 2px solid;
+  vertical-align: middle;
+  margin-right: 5px;
+}
+.directions .incoming::before {
+  border-top-style: dashed;
+}
+.networkReadout button {
+  color: var(--team);
+  border: var(--edge);
+  min-height: 38px;
+  padding-inline: 12px;
+}
+.passing .chips button,
+.passing .unplaced button {
+  overflow-wrap: anywhere;
+  min-height: 38px;
+  max-width: 100%;
+}
+.passing .chips b {
+  color: var(--team);
+}
+.passing .chips [aria-pressed="true"],
+.passing .unplaced [aria-pressed="true"] {
+  background: color-mix(in srgb, var(--team) 10%, transparent);
+}
+@container (max-width: 520px) {
+  .network .node .num {
+    font-size: 5px;
+  }
+  .networkReadout button {
+    width: 100%;
+    min-height: 42px;
+  }
+}

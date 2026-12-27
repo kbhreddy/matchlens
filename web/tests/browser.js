@@ -1,5 +1,5 @@
 // Live smoke test with the local demo database. Optional screenshots stay in reports.
-const { chromium } = require("playwright");
+const { chromium, webkit } = require("playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 
@@ -10,6 +10,7 @@ const shots = "../reports/5d/";
 function passTeam(side, team_id, name, empty) {
   const players = Array.from({ length: 11 }, (_, i) => ({
     player_id: team_id * 100 + i + 1,
+    nickname: i === 1 ? "Max" : null,
     name:
       i === 1
         ? "Maximiliano Alexander Featherstonehaugh"
@@ -172,24 +173,34 @@ async function analytics(page, button, width) {
   await snap("players");
 
   await button("Passing").click();
-  const node = page.getByRole("button", { name: /^#2 .*, 20 passes$/ });
+  const node = page.getByRole("button", {
+    name: "#2 Max, 20 passes",
+    exact: true,
+  });
   await node.waitFor();
   assert.equal(await page.locator(".node").count(), 10);
   assert.equal(await page.locator(".edge").count(), 2); // 11 to 6 is unplaced.
-  await page.getByText(/4 below the minimum \(10 passes\) · 1 listed below/).waitFor();
+  await page
+    .getByText(/4 below the minimum \(10 passes\) · 1 listed below/)
+    .waitFor();
   await page.getByText("Players not placed on the pitch").waitFor();
   await page.getByText(/nudged apart for display/).waitFor();
   await snap("passing");
   await node.focus();
   await page.keyboard.press("Enter");
-  await page
-    .getByRole("heading", { name: /^#2 Maximiliano/ })
-    .waitFor();
+  await page.getByRole("heading", { name: /^#2 Maximiliano/ }).waitFor();
   await page.getByText(/Most frequent partner/).waitFor();
+  assert.equal(await page.locator(".edge").count(), 1);
+  await page.locator(".directions").getByText("9 sent").waitFor();
   await snap("passing-selected");
   await page.keyboard.press("Escape");
   await page.getByText("Select a player to see who they pass with.").waitFor();
   await page.getByRole("slider").press("Home");
+  assert.equal(await page.locator(".edge").count(), 6);
+  await button("#2 Max").click();
+  assert.equal(await page.locator(".edge.incoming").count(), 2);
+  await page.locator(".directions").getByText("7 received").waitFor();
+  await button("Clear selection").click();
   assert.equal(await page.locator(".edge").count(), 6);
   await button(away.name).click();
   await page.getByRole("button", { name: "#1 away Player 1", exact: true });
@@ -236,7 +247,9 @@ async function analytics(page, button, width) {
     await route.fulfill({ json });
   });
   await page.reload();
-  await page.getByLabel("Competition").selectOption({ label: "Synthetic demo" });
+  await page
+    .getByLabel("Competition")
+    .selectOption({ label: "Synthetic demo" });
   await page
     .locator(".list button")
     .filter({ has: page.getByLabel("Tracking available") })
@@ -256,7 +269,10 @@ async function analytics(page, button, width) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser =
+    process.env.BROWSER === "webkit"
+      ? await webkit.launch()
+      : await chromium.launch({ channel: "chrome" });
   try {
     for (const width of [1440, 1024, 768, 390, 320]) {
       const page = await browser.newPage({ viewport: { width, height: 940 } });
@@ -265,6 +281,9 @@ async function analytics(page, button, width) {
       page.on("pageerror", (e) => errors.push(e.message));
       const button = (name) => page.getByRole("button", { name, exact: true });
       await page.goto(base + "/");
+      const icon = await page.request.get(base + "/favicon.ico");
+      assert.equal(icon.status(), 200);
+      assert.match(icon.headers()["content-type"], /image\/svg/);
       await page.locator(".list button").first().waitFor();
       if (process.env.CAPTURE) {
         fs.mkdirSync(shots, { recursive: true });

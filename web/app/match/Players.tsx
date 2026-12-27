@@ -38,7 +38,7 @@ function Table({ match }: { match: Match }) {
   const column = columns.find((c) => c[0] === sort.column);
   const players = sortRows(
     team.players,
-    column ? column[1] : (p) => p.name,
+    column ? column[1] : (p) => p.nickname || p.name,
     sort.descending,
   );
   const head = (label: string) => (
@@ -98,7 +98,10 @@ function Table({ match }: { match: Match }) {
             <tbody>
               {players.map((p) => (
                 <tr key={p.player_id}>
-                  <th scope="row">{p.name ?? "Unnamed player"}</th>
+                  <th scope="row" title={p.name ?? undefined}>
+                    {p.shirt_number != null && <span>#{p.shirt_number} </span>}
+                    {p.nickname || p.name || "Unnamed player"}
+                  </th>
                   {columns.map(([label, get, digits]) => (
                     <td key={label}>
                       {label === "Accuracy"

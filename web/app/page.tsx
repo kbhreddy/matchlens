@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Aperture,
   ChartNoAxesColumn,
@@ -52,7 +52,7 @@ function Kit({ name }: { name: string | null }) {
     />
   );
 }
-function Squad({ id }: { id: number }) {
+function Squad({ match: { id, lineup_coverage } }: { match: Match }) {
   const result = useData<Lineups>("matches/" + id + "/lineups");
   if (!result.data) return <Status {...result} />;
   return (
@@ -63,8 +63,19 @@ function Squad({ id }: { id: number }) {
           {team.players.map((p) => (
             <div key={p.player_id}>
               <b>{p.shirt_number ?? "–"}</b>
-              {p.name ?? "Unnamed player"}
-              {p.starter && <small>XI</small>}
+              <span>
+                {p.nickname || p.name || "Unnamed player"}
+                {p.nickname && p.name && p.nickname !== p.name && (
+                  <small>{p.name}</small>
+                )}
+              </span>
+              <small>
+                {p.starter
+                  ? "XI"
+                  : lineup_coverage === "matchday_squad"
+                    ? "Bench"
+                    : "Sub"}
+              </small>
             </div>
           ))}
         </section>
@@ -81,9 +92,9 @@ const views = [
   ["Squads", Users],
   ["Tactical view", ScanLine],
 ] as const;
-function Details({ match: m }: { match: Match }) {
+function Details({ match: m, passing }: { match: Match; passing: boolean }) {
   const [tab, select] = useState<(typeof views)[number][0]>(
-    m.has_tracking ? "Tactical view" : "Overview",
+    passing ? "Passing" : m.has_tracking ? "Tactical view" : "Overview",
   );
   return (
     <article className="glass">
@@ -140,19 +151,27 @@ function Details({ match: m }: { match: Match }) {
       ) : (
         <>
           <p className="note">
-            {m.lineup_coverage.replaceAll("_", " ")} · XI indicates a starter
+            {m.lineup_coverage.replaceAll("_", " ")} · XI indicates a starter. A
+            dash means the number is missing or disputed.
           </p>
-          <Squad id={m.id} />
+          <Squad match={m} />
         </>
       )}
     </article>
   );
 }
 function Browser({ matches }: { matches: Match[] }) {
+  const [initial] = useState(() => {
+    const query = new URLSearchParams(window.location.search);
+    return {
+      id: Number(query.get("match")),
+      passing: query.get("view") === "passing",
+    };
+  });
   const [search, set] = useState(""),
     [league, filter] = useState(""),
     [season, pick] = useState(""),
-    [id, select] = useState<number>();
+    [id, select] = useState(initial.id);
   const inLeague = matches.filter(
     (m) => !league || m.competition.name === league,
   );
@@ -164,6 +183,15 @@ function Browser({ matches }: { matches: Match[] }) {
       ),
   );
   const active = visible.find((m) => m.id === id) ?? visible[0];
+  const selectedCard = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const card = selectedCard.current;
+    const list = card?.parentElement;
+    if (!card || !list || list.scrollWidth <= list.clientWidth) return;
+    // Keep the current fixture visible in the phone carousel without moving the page.
+    list.scrollLeft +=
+      card.getBoundingClientRect().left - list.getBoundingClientRect().left;
+  }, [active?.id]);
   function options(items: (string | null)[]) {
     return [...new Set(items)].map((v) => v && <option key={v}>{v}</option>);
   }
@@ -236,6 +264,7 @@ function Browser({ matches }: { matches: Match[] }) {
               {visible.map((m) => (
                 <button
                   key={m.id}
+                  ref={m.id === active.id ? selectedCard : null}
                   aria-pressed={m.id === active.id}
                   onClick={() => select(m.id)}
                 >
@@ -259,7 +288,11 @@ function Browser({ matches }: { matches: Match[] }) {
               ))}
             </div>
           </aside>
-          <Details key={active.id} match={active} />
+          <Details
+            key={active.id}
+            match={active}
+            passing={initial.passing && active.id === initial.id}
+          />
         </div>
       )}
     </>

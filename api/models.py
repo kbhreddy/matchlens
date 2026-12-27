@@ -188,6 +188,8 @@ class PlayerStats(StatLine):
     player_id: int
     source_ref: str
     name: str | None
+    nickname: str | None
+    shirt_number: int | None
 
 
 class TeamStats(StatLine):
@@ -211,6 +213,7 @@ class MatchStats(MatchProvenance):
 class NetworkPlayer(Passing):
     player_id: int
     name: str | None
+    nickname: str | None
     shirt_number: int | None
     position: str | None
     starter: bool | None
@@ -306,6 +309,7 @@ class LineupPlayer(BaseModel):
     player_id: int
     source_ref: str
     name: str | None
+    nickname: str | None
     shirt_number: int | None
     position: str | None
     starter: bool

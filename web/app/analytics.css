@@ -278,6 +278,14 @@ td {
   text-align: right;
   white-space: nowrap;
 }
+tbody th[scope="row"] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 118px;
+}
+tbody th span {
+  color: var(--mint);
+}
 th:first-child {
   position: sticky;
   left: 0;

@@ -40,6 +40,35 @@ python verify_release.py
 
 The verifier checks every file against its recorded SHA-256 digest before analysis. It never downloads data. The original retrieval date above refers to the two default files only.
 
+## Optional match lineups
+
+For the local web app, use the same pinned revision as the events. Run
+the README download steps first to set the base URL. Skip files you
+already have. The V2 release verifier does not require these files.
+
+```sh
+mkdir -p data/raw/lineups
+for id in 3754013 3754045 3754085 3754174 3754229; do
+  file="data/raw/lineups/$id.json"
+  test -f "$file" || curl -fsSL "$base/lineups/$id.json" -o "$file" || break
+done
+```
+
+```powershell
+New-Item -ItemType Directory -Force -Path data/raw/lineups | Out-Null
+foreach ($id in 3754013,3754045,3754085,3754174,3754229) {
+  $file = "data/raw/lineups/$id.json"
+  if (!(Test-Path $file)) {
+    Invoke-WebRequest -Uri "$sourceBase/lineups/$id.json" -OutFile $file
+  }
+}
+```
+
+Run `python -m database import-local` to refresh matches with local events.
+The event feed determines participation. Unused substitutes stay excluded.
+In match 3754229 the event and squad sources disagree on one starter's
+number. MatchLens keeps the name and shows the number as unknown.
+
 ## Selected match
 
 | Field | Value |

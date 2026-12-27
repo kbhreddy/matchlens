@@ -357,6 +357,15 @@ nav button[aria-pressed="true"] {
   color: var(--dim);
   margin-left: auto;
 }
+.squad section,
+.squad section span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.squad span small {
+  margin-top: 3px;
+  line-height: 1.4;
+}
 .help {
   padding: 20px;
   line-height: 1.6;

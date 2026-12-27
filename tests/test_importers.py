@@ -19,7 +19,7 @@ from database.importers import (
     import_statsbomb_match,
     import_synthetic_tracking,
 )
-from database.migrate import SCHEMA_VERSION
+from database.migrate import SCHEMA_VERSION, _migrations
 from football_events import METRICS, analyze_events
 from loader import load_match_with_events
 from tracking import idsse
@@ -302,6 +302,119 @@ class StatsBombTests(DatabaseCase):
         self.assert_rejected(call)
 
 
+class LineupFileTests(DatabaseCase):
+    def setUp(self):
+        super().setUp()
+        self.path = self.data / "lineups/7.json"
+        self.path.parent.mkdir(parents=True)
+        self.events = [
+            starting_xi("h", 1, 100), starting_xi("a", 2, 200),
+            event("s", "Substitution", 101,
+                  substitution=dict(replacement=dict(id=150, name="Sub")))]
+        self.sub = dict(player_id=150, player_name="Sub", player_nickname="Álex", jersey_number=19)
+        self.home = dict(team_id=1, team_name="Home", lineup=[
+            dict(player_id=100, player_name="Player 100", player_nickname="Keeper"),
+            dict(player_id=101, player_nickname=None, jersey_number=2),
+            self.sub, dict(player_id=151, player_name="Unused", jersey_number=21)])
+        self.away = dict(team_id=2, team_name="Away", lineup=[dict(player_id=200)])
+
+    def save(self, data):
+        self.path.write_text(json.dumps(data), encoding="utf-8")
+
+    def test_only_event_lineups_are_enriched_and_reimport_tracks_changes(self):
+        self.assertEqual(self.load(self.events), "inserted")
+        identities = rows(self.conn, "SELECT match_id, player_id FROM lineups ORDER BY 2")
+        self.save([self.away, self.home])
+        self.assertEqual(self.load(self.events), "updated")
+        changes = self.conn.total_changes
+        self.assertEqual(self.load(self.events), "unchanged")
+        self.assertEqual(self.conn.total_changes, changes)
+        self.assertEqual(rows(self.conn, "SELECT match_id, player_id FROM lineups ORDER BY 2"),
+                         identities)
+        self.assertEqual(counts(self.conn)["players"], 23)
+        self.assertEqual(rows(self.conn, "SELECT lineup_coverage FROM matches"),
+                         [("starters_and_used_substitutes",)])
+        self.assertEqual(rows(self.conn, """
+            SELECT p.name, l.nickname, l.shirt_number, l.starter FROM lineups l
+            JOIN players p ON p.id = l.player_id WHERE p.source_ref IN ('100','101','150')
+            ORDER BY p.source_ref"""),
+            [("Player 100", "Keeper", 1, 1), ("Player 101", None, 2, 1), ("Sub", "Álex", 19, 0)])
+
+        self.sub.update(player_nickname="  ", jersey_number=18)
+        self.save([self.away, self.home])
+        self.assertEqual(self.load(self.events), "updated")
+        query = "SELECT nickname, shirt_number FROM lineups WHERE starter = 0"
+        self.assertEqual(rows(self.conn, query), [(None, 18)])
+        self.path.unlink()
+        self.assertEqual(self.load(self.events), "updated")
+        self.assertEqual(rows(self.conn, query), [(None, None)])
+
+    def test_nickname_and_shirt_are_match_specific(self):
+        self.save([self.home, self.away])
+        self.load(self.events)
+        self.load(self.events, record(match_id=8))
+        self.assertEqual(rows(self.conn, """
+            SELECT m.source_ref, l.nickname, l.shirt_number FROM lineups l
+            JOIN matches m ON m.id = l.match_id WHERE l.starter = 0 ORDER BY 1"""),
+            [("7", "Álex", 19), ("8", None, None)])
+
+    def test_disputed_shirt_is_unknown_without_losing_the_player_or_nickname(self):
+        self.home["lineup"][0]["jersey_number"] = 17
+        self.save([self.home, self.away])
+        self.assertEqual(self.load(self.events), "inserted")
+        self.assertEqual(self.load(self.events), "unchanged")
+        self.assertEqual(rows(self.conn, """
+            SELECT p.name, l.nickname, l.shirt_number, l.position, l.starter FROM lineups l
+            JOIN players p ON p.id = l.player_id WHERE p.source_ref = '100'"""),
+            [("Player 100", "Keeper", None, "Goalkeeper", 1)])
+        self.assertEqual(rows(self.conn, "SELECT count(*) FROM lineups WHERE shirt_number IS NULL"),
+                         [(1,)])
+
+    def test_duplicate_shirts_are_unknown_only_for_participants_on_the_same_team(self):
+        self.sub["jersey_number"] = 2
+        self.home["lineup"][-1]["jersey_number"] = 1  # Unused bench player.
+        self.save([self.home, self.away])
+        self.load(self.events)
+        self.assertEqual(rows(self.conn, """
+            SELECT p.source_ref, l.shirt_number FROM lineups l
+            JOIN players p ON p.id = l.player_id WHERE p.source_ref IN ('100','101','150','201')
+            ORDER BY p.source_ref"""), [("100", 1), ("101", None), ("150", None), ("201", 2)])
+
+    def test_duplicate_shirts_without_optional_file_and_cross_file_disputes(self):
+        query = """SELECT p.source_ref, l.shirt_number FROM lineups l
+            JOIN players p ON p.id = l.player_id WHERE p.source_ref IN ('100','101','201')
+            ORDER BY p.source_ref"""
+        keeper = self.events[0]["tactics"]["lineup"][0]
+        keeper["jersey_number"] = 2
+        self.assertEqual(self.load(self.events), "inserted")
+        self.assertEqual(rows(self.conn, query), [("100", None), ("101", None), ("201", 2)])
+        self.assertEqual(self.load(self.events), "unchanged")
+        keeper["jersey_number"] = 1
+        self.home["lineup"][0]["jersey_number"] = 2
+        self.save([self.home, self.away])
+        self.assertEqual(self.load(self.events), "updated")
+        self.assertEqual(rows(self.conn, query), [("100", None), ("101", None), ("201", 2)])
+
+    def test_conflicts_and_malformed_files_leave_previous_import_intact(self):
+        self.save([self.home, self.away])
+        self.load(self.events)
+        invalid = [
+            None, {}, [self.home, self.home], [self.home, dict(self.away, team_id=3)],
+            [self.home, dict(self.away, team_name="Home")],
+            [dict(self.home, lineup=[]), dict(self.away, lineup=[self.sub])],
+            [self.home, dict(self.away, lineup=[self.sub])],
+        ]
+        for edit in (dict(player_id=True), dict(player_name="Other"), dict(jersey_number=-1),
+                     dict(jersey_number=True), dict(player_nickname=7)):
+            invalid.append([dict(self.home, lineup=[self.sub | edit]), self.away])
+        for index, data in enumerate(invalid):
+            with self.subTest(index=index):
+                self.save(data)
+                self.assert_rejected(lambda: self.load(self.events))
+        self.path.write_text("{", encoding="utf-8")
+        self.assert_rejected(lambda: self.load(self.events))
+
+
 class SyntheticTrackingTests(DatabaseCase):
     def test_requires_the_synthetic_match(self):
         self.assert_rejected(lambda: import_synthetic_tracking(self.conn, ROOT))
@@ -367,6 +480,17 @@ class DflTests(DatabaseCase):
             patcher = patch.object(idsse, name, sha256(content).hexdigest())
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    def test_migration_preserves_existing_lineups(self):
+        with closing(connect(self.tmp / "old.db")) as conn:
+            with patch("database.migrate._migrations", return_value=_migrations()[:2]):
+                self.assertEqual(migrate(conn), [1, 2])
+            self.assertEqual(import_dfl_match(conn, self.data), "inserted")
+            previous = rows(conn, "SELECT * FROM lineups ORDER BY player_id")
+            self.assertIn(3, migrate(conn))
+            self.assertEqual(rows(conn, "SELECT * FROM lineups ORDER BY player_id"),
+                             [row + (None,) for row in previous])
+            self.assertEqual(import_dfl_match(conn, self.data), "unchanged")
 
     def test_metadata_squads_and_halves(self):
         self.assertEqual(import_dfl_match(self.conn, self.data), "inserted")

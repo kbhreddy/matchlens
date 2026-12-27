@@ -61,6 +61,17 @@ web/app/api/v1/[...parts]/route.ts → api/app.py → database/queries.py
 `passing` → passing.py `_team_report` → back to the SVG. Arrow offsets and
 node nudging in web/app/analytics.ts change the picture, never the numbers.
 
+**Why store a nickname on the lineup?** A display name or shirt number can
+vary by match. I join on match, team and player IDs. An unused bench entry
+cannot create an appearance. When two sources disagree or teammates share
+a number, the UI can show initials while keeping the original identity.
+
+**Why do the numbers on the pitch differ from the player panel?** The
+slider hides weaker arrows and some players lack enough observed pass
+starts to place them. The pitch counts only drawn passes. The player panel
+still includes every connection in the selected period. I verified this
+by comparing the weighted edges before and after the display changes.
+
 **Coverage.** "Bounded" means the event file has both halves from start to
 end, so an absent count is zero. "Partial" shows only what was observed.
 This is why a dash and a 0 differ.

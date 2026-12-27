@@ -1,1 +1,7 @@
-export default { devIndicators: false, poweredByHeader: false };
+export default {
+  devIndicators: false,
+  poweredByHeader: false,
+  async rewrites() {
+    return [{ source: "/favicon.ico", destination: "/lens.svg" }];
+  },
+};

@@ -10,14 +10,16 @@ import {
   arrow,
   combinations,
   marker,
+  networkView,
   nudge,
   partners,
+  passLabel,
   passingQuery,
   percent,
   show,
-  splitEdges,
 } from "../analytics";
 import { Field, hasEvents, Segments, Status } from "./shared";
+import "./network.css";
 
 type Filter = { period?: number; minute_from?: number; minute_to?: number };
 type View = {
@@ -27,9 +29,8 @@ type View = {
 };
 
 const periodNames = ["1st half", "2nd half", "ET 1st half", "ET 2nd half"];
-const full = (p?: PassPlayer) =>
-  (p?.shirt_number != null ? "#" + p.shirt_number + " " : "") +
-  (p?.name ?? "Unnamed player");
+const badge = (p: PassPlayer) =>
+  marker(p.shirt_number, p.nickname?.trim() || p.name);
 
 function PlayerPanel({
   team,
@@ -45,7 +46,7 @@ function PlayerPanel({
         <p className="note">Select a player to see who they pass with.</p>
       </section>
     );
-  const names = new Map(team.players.map((p) => [p.player_id, full(p)]));
+  const names = new Map(team.players.map((p) => [p.player_id, passLabel(p)]));
   const p = partners(team.edges, player.player_id);
   const list = (title: string, rows: [number, number][]) => (
     <>
@@ -66,7 +67,7 @@ function PlayerPanel({
   );
   return (
     <section className="panel" aria-label="Selected player">
-      <h3>{full(player)}</h3>
+      <h3>{passLabel(player, true)}</h3>
       {player.position && <p className="note">{player.position}</p>}
       <dl>
         {[
@@ -81,6 +82,9 @@ function PlayerPanel({
           </div>
         ))}
       </dl>
+      <p className="note">
+        Includes all recorded links, even below the minimum.
+      </p>
       <p>
         Most frequent partner:{" "}
         <strong>
@@ -128,30 +132,27 @@ function Network({
       </p>
     );
   const filtered = Object.values(filter).some((v) => v !== undefined);
-  const heaviest = Math.max(1, ...team.edges.map((e) => e.weight));
-  const min = Math.min(heaviest, view.min ?? (filtered ? 2 : 5));
-  const { shown, hidden, hiddenPasses } = splitEdges(team.edges, min);
   const involved = team.players.filter((p) => p.attempts || p.received);
   const placed = involved.filter((p) => p.x !== null && p.y !== null);
   const unplaced = involved.filter((p) => p.x === null || p.y === null);
   const nodes = nudge(
     placed.map((p) => ({ id: p.player_id, x: p.x!, y: p.y!, player: p })),
-    11,
+    13.5,
   );
   const at = new Map(nodes.map((n) => [n.id, n]));
-  const drawn = shown.filter((e) => at.has(e.sender) && at.has(e.recipient));
-  const focus = hover ?? view.picked;
-  const linked = new Set(
-    shown.flatMap((e) =>
-      e.sender === focus
-        ? [e.recipient]
-        : e.recipient === focus
-          ? [e.sender]
-          : [],
-    ),
+  const player = involved.find((p) => p.player_id === (view.picked ?? hover));
+  const focus = player?.player_id ?? null;
+  const network = networkView(
+    team.edges,
+    new Set(at.keys()),
+    filtered,
+    view.min,
+    focus,
   );
-  const names = new Map(team.players.map((p) => [p.player_id, full(p)]));
-  const toggle = (id: number) => {
+  const { min, heaviest, drawn, hidden, hiddenPasses } = network;
+  const linked = new Set(drawn.flatMap((e) => [e.sender, e.recipient]));
+  const names = new Map(team.players.map((p) => [p.player_id, passLabel(p)]));
+  const toggle = (id: number | null) => {
     change({ picked: view.picked === id ? null : id });
     point(null);
   };
@@ -161,14 +162,17 @@ function Network({
       aria-pressed={view.picked === p.player_id}
       onClick={() => toggle(p.player_id)}
     >
-      {full(p)}
+      {p.shirt_number == null && at.has(p.player_id) && (
+        <b aria-hidden="true">{badge(p)}</b>
+      )}
+      {passLabel(p)}
     </button>
   );
   return (
     <div
-      className={view.side}
+      className={view.side + " passing"}
       onKeyDown={(e) => {
-        if (e.key === "Escape") change({ picked: null });
+        if (e.key === "Escape") toggle(null);
       }}
     >
       <label className="threshold">
@@ -183,43 +187,42 @@ function Network({
         />
       </label>
       <p className="note" aria-live="polite">
-        {drawn.length} connections drawn · {hidden} below the minimum (
-        {hiddenPasses} passes)
-        {shown.length > drawn.length &&
-          " · " + (shown.length - drawn.length) + " listed below"}
+        Team connections · {hidden} below the minimum ({hiddenPasses} passes)
+        {network.unplaced > 0 && " · " + network.unplaced + " listed below"}
       </p>
       <div className="network">
         <div className="pitch">
           <svg
-            viewBox="-4 -4 128 90"
+            viewBox="-6 -6 132 92"
             role="group"
             aria-label={team.name + " passing network, attacking left to right"}
           >
             <Field />
             {drawn.map((e) => {
-              const width = 0.25 + (1.2 * e.weight) / heaviest;
+              const width = 0.35 + (1.05 * e.weight) / heaviest;
               const line = arrow(
                 at.get(e.sender)!,
                 at.get(e.recipient)!,
-                1.2,
-                4.8,
+                1.45,
+                5,
                 width,
               );
-              const lit = e.sender === focus || e.recipient === focus;
               return (
                 <g
                   key={e.sender + "-" + e.recipient}
-                  className="edge"
-                  opacity={focus === null ? 0.6 : lit ? 1 : 0.08}
+                  className={e.recipient === focus ? "edge incoming" : "edge"}
+                  opacity={focus === null ? 0.75 : 1}
                 >
+                  <title>
+                    {names.get(e.sender)} to {names.get(e.recipient)},{" "}
+                    {e.weight}{" "}
+                    {e.weight === 1 ? "completed pass" : "completed passes"}
+                  </title>
                   <path
                     d={`M${line.x1} ${line.y1}L${line.x2} ${line.y2}`}
                     strokeWidth={width}
                   />
                   <polygon points={line.head} />
-                  <title>
-                    {names.get(e.sender)} → {names.get(e.recipient)}: {e.weight}
-                  </title>
                 </g>
               );
             })}
@@ -228,14 +231,12 @@ function Network({
                 key={id}
                 className="node"
                 transform={`translate(${x} ${y})`}
-                opacity={
-                  focus === null || id === focus || linked.has(id) ? 1 : 0.3
-                }
+                data-muted={focus !== null && id !== focus && !linked.has(id)}
                 role="button"
                 tabIndex={0}
                 aria-pressed={view.picked === id}
                 aria-label={
-                  full(player) + ", " + show(player.attempts) + " passes"
+                  passLabel(player) + ", " + show(player.attempts) + " passes"
                 }
                 onClick={() => toggle(id)}
                 onKeyDown={(e) => {
@@ -251,38 +252,56 @@ function Network({
                 }
                 onBlur={() => point(null)}
               >
+                <circle className="hit" />
                 <circle />
                 <text className="num" dy=".36em">
-                  {marker(player.shirt_number, player.name)}
+                  {badge(player)}
                 </text>
-                <title>{full(player)}</title>
+                <title>{passLabel(player)}</title>
               </g>
             ))}
-            {/* Drawn last so neighbouring nodes cannot cover it. */}
-            {at.has(focus!) && (
-              <text
-                className="name"
-                x={at.get(focus!)!.x}
-                y={at.get(focus!)!.y + 6.4}
-                style={{
-                  textAnchor:
-                    at.get(focus!)!.x < 25
-                      ? "start"
-                      : at.get(focus!)!.x > 95
-                        ? "end"
-                        : "middle",
-                }}
-              >
-                {at.get(focus!)!.player.name}
-              </text>
-            )}
           </svg>
+        </div>
+        <div className="networkReadout">
+          <div role="status" aria-atomic="true">
+            {player ? (
+              <>
+                <strong>{passLabel(player)}</strong>
+                {drawn.length ? (
+                  <div className="directions">
+                    Shown
+                    <span>{network.sent} sent</span>
+                    <span className="incoming">
+                      {network.received} received
+                    </span>
+                  </div>
+                ) : (
+                  <div>
+                    {at.has(player.player_id)
+                      ? "No arrows at this minimum. See all connections below."
+                      : "No mapped position. See all connections below."}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <strong>
+                  {drawn.length}{" "}
+                  {drawn.length === 1 ? "connection" : "connections"} drawn
+                </strong>
+                <div>Select a player to isolate their passes.</div>
+              </>
+            )}
+          </div>
+          {view.picked !== null && (
+            <button onClick={() => toggle(null)}>Clear selection</button>
+          )}
         </div>
         <p className="legend">
           <span>Attack →</span>
-          <span>Arrow: passer to recipient, one per direction</span>
-          <span>Wider line: more completed passes</span>
-          <span>Number: shirt, or initials without one</span>
+          <span>Arrows run from passer to recipient</span>
+          <span>Wider lines mean more completed passes</span>
+          <span>Shirt number or initials</span>
         </p>
       </div>
       <div className="chips" role="group" aria-label="Players">
@@ -292,8 +311,8 @@ function Network({
         <section className="group">
           <h3>Players not placed on the pitch</h3>
           <p className="note">
-            Fewer than {data.min_located} located open-play passes, so no node or arrows.
-            Their connections are listed here.
+            Fewer than {data.min_located} located open-play passes, so no node
+            or arrows. Their connections are listed here.
           </p>
           <ul className="unplaced">
             {unplaced.map((p) => {
@@ -318,10 +337,7 @@ function Network({
         </section>
       )}
       <div className="twoColumns">
-        <PlayerPanel
-          team={team}
-          player={team.players.find((p) => p.player_id === focus)}
-        />
+        <PlayerPanel team={team} player={player} />
         <section className="panel">
           <h3>Strongest combinations</h3>
           {team.edges.length ? (
@@ -379,8 +395,8 @@ function Network({
         </p>
         <p className="note">
           Each node is the player’s mean open-play pass start (at least{" "}
-          {data.min_located} located passes; throw-ins, corners, free kicks, goal
-          kicks and kick-offs are counted but do not move it). It is not a
+          {data.min_located} located passes; throw-ins, corners, free kicks,
+          goal kicks and kick-offs are counted but do not move it). It is not a
           tracking position or a formation.
           {nodes.some((n) => n.moved) &&
             " Overlapping nodes are nudged apart for display; the data is unchanged."}
@@ -439,7 +455,7 @@ function Loaded({ match }: { match: Match }) {
           value={filter.period ?? 0}
           onChange={(p) => {
             apply((f) => ({ ...f, period: p || undefined }));
-            change({ min: null });
+            change({ min: null, picked: null });
           }}
         />
         <form
@@ -460,7 +476,7 @@ function Loaded({ match }: { match: Match }) {
               );
             reject("");
             apply((f) => ({ ...f, minute_from: a, minute_to: b }));
-            change({ min: null });
+            change({ min: null, picked: null });
           }}
         >
           <label>
