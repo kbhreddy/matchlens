@@ -1,5 +1,118 @@
 # MatchLens V2.5 development handoff
 
+## 6B.4 · Detector ceiling and continuity checks
+
+**The 95% target remains open.** Replaying the same 49.058 s source reproduced
+the `f4fd004` ledger exactly. All 1,820 source times and 25,151 original
+rectangles are unchanged. They have 403 short interruptions before recovery,
+193 with 444 additional low-confidence observations and 68 in the default
+view with 10 separate estimates. That is 85.0877% below the historical 456.
+The target allows 22. Local display analysis measured 0.273 px mean centre
+deviation from time-weighted neighbouring centres on 24,421 measured triples.
+No changes to inference, association, smoothing or Liquid Glass.
+
+The historical count uses the 6B.1 default view, including guides. Count a
+return within 100 ms of the first missing sample. Cuts, source gaps and
+empty source frames reset the count. This misses permanent identity losses.
+
+### Where the measurements fail
+
+- **13.46–13.83 s** · At 13.492 s YOLOX gives one strong box for a
+  player and an official. The player returns with a different identity.
+- **22–24 s** · One strong box spans two people at 22.092 and 22.125 s.
+  The short merged run is hidden. The broadcast dissolves at 22.692 s.
+  Another merge at 23.958 s precedes a separate measured player that
+  the confirmation rule hides at 24.008 s.
+- **39–44 s** · A player and touchline official share a detection at
+  39.325 s and split at 39.358 s. The source flags a gap at 42.333 s.
+  During the pan only weak proposals cover the affected group at 42.992
+  and 43.592 s, even before non-maximum suppression. Keep the gap reset.
+
+| Window | Strong after NMS | Tracked incl. recovery | Shown | Short returns starting here |
+| --- | ---: | ---: | ---: | ---: |
+| 13.46–13.83 s | 247 | 251 | 248 | 0 |
+| 22–24 s | 1,256 | 1,285 | 1,229 | 7 |
+| 39–44 s | 2,661 | 2,709 | 2,683 | 5 |
+
+The tracker also applies field and shape checks. It accepted 4, 32 and
+49 additional weak boxes respectively. No estimates appeared in these windows.
+
+All 440 filtered observations belonged to runs under 90 ms. Of those,
+277 also lacked three original observations. Seven were recovered boxes.
+All 191 adjacent same-ID colour changes involved unknown, 98 entering and
+93 leaving. The unknown side showed ambiguous palette distance (74), hue
+disagreement (48), neither kit close enough (34), low chroma (14), recovery
+boundaries (8), weak torso coverage (6), too few non-grass pixels (5) or
+the web guard after a distinct shirt (2). These are evidence states.
+They do not establish that every hidden box was a player or every kit correct.
+
+### Exploratory detector comparison on the same frames
+
+The raw merges triggered the stop rule. No tracker patch or detector swap.
+The local experiment used the [football ONNX model](https://huggingface.co/boxerab/gst-python-ml-football)
+at revision `6ff6c36` (model card lists AGPL-3.0, 101.5 MB weights).
+OpenCV DNN used four CPU threads, 640-square RGB inputs, each model's
+preprocessing, a 0.28 person threshold and 0.45 NMS. The candidate supplied
+people only, including officials and keepers, to the unchanged tracking path.
+No weights or footage are distributed. Review licensing before adoption.
+
+| Measure | YOLOX | Football ONNX experiment |
+| --- | ---: | ---: |
+| Median detector time per frame | 49.36 ms | 131.09 ms |
+| Raw centre matches on four labelled frames | 50/63 | 62/63 |
+| Centre matches after tracking and recovery | 53/63 | 63/63 |
+| Short interruptions before display processing | 193 | 258 |
+| Short interruptions in the default view | 68 | 65 |
+| Filtered measurements | 440 | 812 |
+| Adjacent colour changes | 191 | 365 |
+
+Both detectors had seven unmatched strong predictions on the labelled
+frames. Labels exclude officials. The candidate separates the first two
+pairs but calls the official a player at 13.492 s and misses a runner at
+42.992 s. Different observations make its display count ineligible for
+the continuity gate. Four frames cannot establish broadcast accuracy.
+
+### Reproduction and next scope
+
+Use Python 3.13, the video dependencies and Node 24+. Generate default-view ledgers with
+`node web/tests/tracking-ledger.mjs <worker-result>`, redirecting output to
+separate files under ignored `reports/`. Keep ledgers private. The saved
+`f4fd004` ledger SHA-256 is
+`2feeedbf85ce274ab0e3d107349c7806a3c28d94244dfc821a7333d0b3a4851d`.
+
+```sh
+python tests/tracking_gate.py --baseline reports/6b4/f4fd004.json reports/6b4/after.json --historical-short 456 --min-reduction 0.95
+PYTHONPATH=. python tests/tracking_matrix.py
+```
+
+Both strict checks exit 1. The scripted detector isolates association.
+Eleven cases pass, including scale and rate changes, pan and zoom, similar
+kits, changing contrast and a hard cut. The player gets a new ID at 800 ms
+after a 500 ms absence and at 850 ms after a 450 ms merge with an official.
+On the independent synthetic upload minute, 162 identity changes remain.
+Only 3 of 105 returns more than 400 ms after the first unmatched sample
+retain identity. This measures missing matches, including detector errors.
+
+Claude Opus 5.5 independently reviewed the scoped diff and aggregate gate
+output. Private crops stayed local. Review led to a pinned baseline and
+minimum target, exact comparison of recovered boxes, and checks for hidden
+measurements and identity joins or splits. Reassociation requires independent
+labels before it can earn credit. The portable suite checks the scoring logic.
+With video dependencies it also runs the 11 variation cases. The strict
+matrix command requires those dependencies and includes both occlusion failures.
+
+After review, 357 local Python tests and 100 Node checks passed, along with
+Ruff, Pyright, TypeScript and synthetic browser playback. Full Chrome playback
+sampled 1,422 distinct times without stale marks or disagreements with the
+prepared ID and team codes. This verifies display wiring only. The live job
+matched the new run across all 1,820 frames. The local report and both full
+videos plus the three quarter-speed excerpts are under ignored `reports/6b4/`.
+
+Next evaluate player separation and role accuracy with independent labels
+before attempting re-identification. Four more permitted broadcasts are
+pending owner supply. Video experience, release and interview work remain
+separate.
+
 ## 6B.3 · Tracking stabilization
 
 **The 95% display target remains open.** On the same authorized 49.058 s

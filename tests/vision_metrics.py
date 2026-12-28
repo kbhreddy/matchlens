@@ -12,6 +12,7 @@ def score(frames):
     if [row["ms"] for row in frames] != [i * 1000 // RATE for i in range(60 * RATE)]:
         raise ValueError("Expected the complete synthetic demo")
     seen = {}
+    prolonged = retained = 0
     switches = reacquired = changed = found = balls = correct_balls = predictions = 0
     for n, frame in enumerate(frames):
         feet, centre = labels(n / RATE)
@@ -33,6 +34,10 @@ def score(frames):
                 if n - last > 1:
                     reacquired += 1
                     changed += track != previous
+                    # Measure from the first missing sample, beyond the 400 ms memory horizon.
+                    if frame["ms"] - frames[last + 1]["ms"] > 400:
+                        prolonged += 1
+                        retained += track == previous
             seen[i] = track, n
         if ball := frame["ball"]:
             balls += 1
@@ -47,6 +52,8 @@ def score(frames):
         "switches": switches,
         "reacquired": reacquired,
         "switched_after_absence": changed,
+        "prolonged_returns": prolonged,
+        "same_id_after_prolonged": retained,
         "calibrated": sum(f["calibrated"] for f in frames),
         "cuts": sum(f["cut"] for f in frames),
     }

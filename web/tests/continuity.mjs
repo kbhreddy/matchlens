@@ -192,3 +192,20 @@ test("a recovered box cannot confirm two isolated sightings or vote on kit suppo
   assert.equal(frames[4].players[0].team, "A");
   assert.equal(raw[4].players[0].team, null);
 });
+
+test("gate ledger separates estimates and short runs from measured rectangles", async () => {
+  const { ledger } = await import("./tracking-ledger.mjs");
+  const raw = seq(12, [5]).map((frame, i) => ({
+    ...frame, pts: i, cut: false, gap: false,
+    players: [...frame.players, player(i, { id: 1, x: 200 })],
+  }));
+  raw[1].players.push(player(1, { id: 3, x: 300 }));
+  raw[9].players[0] = player(9, { recovered: true, score: 0.25 });
+  const original = structuredClone(raw);
+  const { frames } = ledger({ frames: raw, width: 960, height: 540 });
+  assert.deepEqual(frames.map((f) => f.players), original.map((f) => f.players));
+  assert.deepEqual(frames[5].estimates, [2]);
+  assert.deepEqual(frames[5].visible, [1, 2]);
+  assert.ok(!frames[1].visible.includes(3));
+  assert.ok(frames[9].visible.includes(2));
+});
