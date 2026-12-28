@@ -1,12 +1,15 @@
 """Pixel-only observations. Network confidence and visual fit are not accuracy measures."""
 
+from collections import defaultdict
 from functools import lru_cache
 from hashlib import file_digest
-from math import hypot
+from math import exp, hypot
 from pathlib import Path
 
 import cv2 as cv
 import numpy as np
+
+from api.association import assign, difference
 
 MODEL = Path(__file__).resolve().parents[1] / "data/local/models/yolox.onnx"
 DIGEST = "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
@@ -323,7 +326,7 @@ def _pan(last, players, ms, *, strict=False):
     for dx, dy, *_ in votes[::1 + len(votes) // 24]:
         seen, used, group = set(), set(), []
         for x, y, i, j, h in votes:
-            if i not in seen and j not in used and hypot(x - dx, y - dy) <= max(4, h * 0.14):
+            if i not in seen and j not in used and hypot(x - dx, y - dy) <= h * 0.14:
                 seen.add(i)
                 used.add(j)
                 group.append((x, y))
@@ -342,67 +345,106 @@ def _pan(last, players, ms, *, strict=False):
 
 
 class Tracks:
-    """One-to-one association in moving camera coordinates. Never emit a prediction."""
+    """Strong assignments in camera coordinates, followed by weak support."""
 
     def __init__(self):
-        self.last = {}
         self.counter = 0
+        self.reset()
+
+    def reset(self):
+        self.last = {}
+        self.features = {}
+        self.support = {}
+        self.motion = np.eye(3)
+        self.runs = defaultdict(list)
+        self.fallback = []
+        self.previous = None
 
     def consistent_pan(self, players, ms):
         return _pan(self.last, players, ms, strict=True) != (0.0, 0.0)
 
-    def update(self, players, ms):
-        self.last = {i: row for i, row in self.last.items() if 0 < ms - row[0] <= 400}
-        pan_x, pan_y = _pan(self.last, players, ms)
-        # Rebase even unmatched memories, without extending their lifetime.
-        recent = max((row[0] for row in self.last.values()), default=ms)
-        self.last = {i: (t, x + pan_x, y + pan_y, vx, vy, team, h)
-                     for i, (t, x, y, vx, vy, team, h) in self.last.items()}
-        choices = []
-        for j, p in enumerate(players):
-            cx = p["x"] + p.get("w", 0) / 2
-            for i, (t, x, y, vx, vy, team, height) in self.last.items():
+    def _rebase(self, matrix, ms):
+        a, b, tx = matrix[0]
+        c, d, ty = matrix[1]
+        scale = hypot(a, c)
+        current = {}
+        for i, (t, x, y, vx, vy, team, h) in self.last.items():
+            dt = ms - t
+            if 0 < dt <= 2000 and (dt <= 400 or i in self.features):
+                current[i] = (
+                    t,
+                    a * x + b * y + tx,
+                    c * x + d * y + ty,
+                    a * vx + b * vy,
+                    c * vx + d * vy,
+                    team,
+                    h * scale,
+                )
+        self.last = current
+        self.motion[:2] = matrix @ self.motion
+
+    def _costs(self, ids, players, ms, features):
+        costs = np.full((len(ids), len(players)), np.inf)
+        for row, i in enumerate(ids):
+            t, x, y, vx, vy, team, height = self.last[i]
+            dt = ms - t
+            horizon = min(dt, 400)
+            for j, p in enumerate(players):
                 ratio = p["h"] / height
-                if (team and p["team"] and p["team"] != team) or not 0.55 < ratio < 1.8:
+                if not 0.55 < ratio < 1.8 or (team and not p["team"] and ratio > 1.4):
                     continue
-                # Merged bodies can retain one head but lose the shirt.
-                # Keep its identity available for the split.
-                if team and not p["team"] and ratio > 1.4:
+                scale = min(p["h"], height)
+                cx = p["x"] + p.get("w", 0) / 2
+                distance = hypot(cx - x - vx * horizon, p["y"] - y - vy * horizon)
+                radius = scale * (0.55 + dt * 0.0015)
+                if distance > radius:
                     continue
-                dt = ms - t
-                horizon = min(120, dt)
-                d = hypot(cx - x - vx * horizon, p["y"] - y - vy * horizon)
-                radius = max(6, min(p["h"], height) * (0.4 + 0.0015 * dt))
-                if d <= radius:
-                    age = 0 if t == recent else 0.22 + (recent - t) / 800
-                    size = 0.5 * abs(height - p["h"]) / max(height, p["h"])
-                    split = 0.35 if not team and p["team"] and ratio < 0.75 else 0
-                    choices.append((d / radius + age + size + split, j, i))
-        used = set()
-        for _, j, i in sorted(choices):
-            if i not in used and "id" not in players[j]:
-                players[j]["id"] = i
-                used.add(i)
-        # A near neighbour can steal the cheapest edge, forcing a swap or
-        # stranding the second player. Repair only fresh, eligible pairs.
-        costs = {(j, i): cost for cost, j, i in choices if self.last[i][0] == recent}
-        for (j, i), cost in costs.items():
-            taken = players[j].get("id")
-            if taken == i or (j, taken) not in costs:
-                continue
-            for k, other in enumerate(players):
-                if k == j or (k, taken) not in costs:
+                error = 0.0
+                conflict = bool(team and p["team"] and p["team"] != team)
+                if features[j] is not None and i in self.features:
+                    dissimilarity = difference(self.features[i], features[j])
+                    error = dissimilarity * (0.5 if dt <= 150 else 1.0)
+                    if team and not p["team"]:
+                        error += 0.25 * abs(self.support[i]) * dissimilarity
+                    if conflict:
+                        error += abs(self.support[i]) * (0.3 + 0.7 * dissimilarity)
+                elif dt > 400:
                     continue
-                assigned = other.get("id")
-                if assigned != i and (assigned is not None or i in used):
-                    continue
-                current = costs[j, taken] + (costs[k, i] if assigned else 1.0)
-                if cost + costs[k, taken] < current:
-                    players[j]["id"], other["id"] = i, taken
-                    used.add(i)
-                    break
-        for p in players:
+                elif conflict:
+                    error = 1.0
+                age = 0 if t == self.previous else 0.12 + dt / 5000
+                size = abs(1 - ratio) * 0.55
+                cost = distance / radius + size + age + error
+                if cost < 1:
+                    # Prefer continuing an eligible track when two people share a
+                    # single observation. A full assignment still optimizes all pairs.
+                    costs[row, j] = cost - int(t == self.previous and not conflict)
+        return costs
+
+    def update(self, players, ms, features=None, affine=None):
+        if features is None:
+            features = [None] * len(players)
+        if affine is None:
+            dx, dy = _pan(self.last, players, ms)
+            if dx or dy:
+                self.fallback.append(ms)
+            affine = np.array([[1.0, 0.0, dx], [0.0, 1.0, dy]])
+        self._rebase(affine, ms)
+        inverse = np.linalg.inv(self.motion)
+        ids = list(self.last)
+        costs = self._costs(ids, players, ms, features)
+        pairs = assign(costs)
+        unmatched = {i for i in range(len(ids))} - {i for i, _ in pairs}
+        contested = set()
+        for i, j in pairs:
+            players[j]["id"] = ids[i]
+            if any(
+                ms - self.last[ids[k]][0] <= 150 and np.isfinite(costs[k, j]) for k in unmatched
+            ):
+                contested.add(ids[i])
+        for p, hist in zip(players, features, strict=True):
             vx = vy = 0.0
+            dt = 0
             team = p["team"]
             cx = p["x"] + p.get("w", 0) / 2
             if "id" not in p:
@@ -410,10 +452,35 @@ class Tracks:
                 p["id"] = self.counter
             else:
                 t, x, y, dx, dy, old, _ = self.last[p["id"]]
-                # Sub-frame jitter on irregularly spaced samples can otherwise
-                # produce an implausible velocity and a new ID on the next sample.
-                dt = max(ms - t, 25)
-                vx = 0.6 * dx + 0.4 * (cx - x) / dt
-                vy = 0.6 * dy + 0.4 * (p["y"] - y) / dt
-                team = team or old
-            self.last[p["id"]] = (ms, cx, p["y"], vx, vy, team, p["h"])
+                dt = ms - t
+                alpha = 1 - exp(-dt / 75)
+                vx = (1 - alpha) * dx + alpha * (cx - x) / dt
+                vy = (1 - alpha) * dy + alpha * (p["y"] - y) / dt
+            i = p["id"]
+            if team and i not in contested:
+                vote = 1 if team == "A" else -1
+                weight = exp(-dt / 300)
+                self.support[i] = vote + weight * (self.support.get(i, vote) - vote)
+            confidence = self.support.get(i, 0)
+            team = "A" if confidence > 0 else "B" if confidence < 0 else None
+            if i in contested:
+                # The measurement stays untouched. A merged centre is an unreliable
+                # observation of velocity, scale and shirt for either person.
+                t, x, y, dx, dy, old, h = self.last[i]
+                pred_x, pred_y = x + dx * (ms - t), y + dy * (ms - t)
+                self.last[i] = (ms, (pred_x + cx) / 2, (pred_y + p["y"]) / 2, dx, dy, old, h)
+            else:
+                self.last[i] = (ms, cx, p["y"], vx, vy, team, p["h"])
+            if hist is not None:
+                old_hist = self.features.get(i)
+                if old_hist is None:
+                    self.features[i] = hist
+                elif i not in contested and (not team or p["team"] == team):
+                    retention = exp(-dt / 200)
+                    mix = old_hist * retention + hist * (1 - retention)
+                    self.features[i] = mix / np.linalg.norm(mix)
+                x, y, _ = inverse @ [cx, p["y"], 1.0]
+                h = p["h"] * hypot(inverse[0, 0], inverse[1, 0])
+                self.runs[i].append((ms, x, y, h, hist, p))
+        self.previous = ms
+        return inverse[:2]

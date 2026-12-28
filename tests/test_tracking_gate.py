@@ -51,10 +51,10 @@ class TrackingGateTests(unittest.TestCase):
             ):
                 result = main(["--baseline", str(a), str(b), *options])
             self.assertEqual(result, status, out.getvalue() + err.getvalue())
-            if status != 2:
+            if status != 2 or out.getvalue():
                 report = json.loads(out.getvalue())
                 self.assertEqual(report["gate_passed"], status == 0)
-                self.assertEqual(bool(report["failures"]), status == 1)
+                self.assertEqual(bool(report["failures"]), status != 0)
                 return report
             return {}
 
@@ -92,7 +92,12 @@ class TrackingGateTests(unittest.TestCase):
         rows = passage(2, 1)
         rows[5] = frame(165, 1, 2)
         rows[5]["players"][1].update(recovered=True, score=0.22)
-        self.gate(passage(2), rows, status=2)
+        invalid = self.gate(passage(2), rows, status=2)
+        self.assertEqual(invalid["recovery_delta"], {"added": 1, "removed": 0})
+        with self.assertRaises(ValueError):
+            evaluate(rows, passage(2))
+        reverse = self.gate(rows, passage(2), status=2)
+        self.assertEqual(reverse["recovery_delta"], {"added": 0, "removed": 1})
         baseline = passage(2)
         baseline[5] = deepcopy(rows[5])
         result = self.gate(baseline, rows, status=0)["after"]

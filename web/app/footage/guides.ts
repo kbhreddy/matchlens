@@ -4,7 +4,7 @@ import type { Detection, Frame } from "./vision";
 // input to shirt review. Require two stable observations on each side.
 type Guide = Pick<
   Detection,
-  "id" | "x" | "y" | "w" | "h" | "team" | "color" | "opacity" | "badge"
+  "id" | "x" | "y" | "w" | "h" | "team" | "color" | "opacity" | "badge" | "consensus"
 >;
 export function guides(frames: Frame[]): Guide[][] {
   const result = frames.map(() => [] as Guide[]);
@@ -172,8 +172,41 @@ export function continuity(
       last = run[run.length - 1].i;
     const start = frames[first].ms,
       end = frames[last].ms;
+    const evidence = run.filter((p) => p.observed);
+    const vote = evidence[0] && evidence[0].box.consensus;
+    function supportedFragment() {
+      if (evidence.length < 2 || !(vote?.team || vote?.color)) return false;
+      const heights = evidence.map((p) => p.box.h);
+      // A neighbouring run must qualify independently. Two short fragments
+      // cannot validate one another, even when their shirt votes agree.
+      for (const step of [-1, 1]) {
+        const edge = step < 0 ? first : last;
+        let anchor: number | undefined;
+        let count = 0;
+        for (let k = edge + step; raw[k]; k += step) {
+          const boundary = raw[Math.max(k, k - step)];
+          if (
+            boundary.cut ||
+            boundary.gap ||
+            Math.abs(raw[k].ms - raw[k - step].ms) > 150 ||
+            Math.abs(raw[k].ms - raw[anchor ?? edge].ms) > 250
+          ) break;
+          const q = raw[k].players.find((p) => p.id === run[0].box.id);
+          if (!q || q.recovered) {
+            if (anchor !== undefined) break;
+            continue;
+          }
+          if (Math.max(q.h, ...heights) > 1.4 * Math.min(q.h, ...heights)) break;
+          anchor ??= k;
+          count++;
+          if (count >= 3 && Math.abs(raw[k].ms - raw[anchor].ms) >= 90)
+            return true;
+        }
+      }
+      return false;
+    }
     const confirmed =
-      end - start >= 90 && run.filter((p) => p.observed).length >= 3;
+      (end - start >= 90 && evidence.length >= 3) || supportedFragment();
     if (!confirmed) {
       for (const { box } of run) box.opacity = 0;
       return;
@@ -229,6 +262,7 @@ export function continuity(
       const left = labels[cursor - 1],
         right = labels[cursor];
       if (
+        !vote &&
         !box.team &&
         !box.color &&
         left &&
@@ -236,6 +270,10 @@ export function continuity(
         right.ms - left.ms <= 250
       )
         box.team = left.p.team;
+      if (vote && !point.observed) {
+        box.team = vote.team;
+        box.color = vote.color ?? undefined;
+      }
       box.opacity = Math.min(
         1,
         enters ? (ms - start + 16) / 125 : 1,

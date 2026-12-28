@@ -34,6 +34,15 @@ class Metrics(TypedDict):
     splits: NotRequired[int]
 
 
+class RecoveryMismatch(ValueError):
+    """Report both complete ledgers, comparing IDs only on common measurements."""
+
+    def __init__(self, metrics: Metrics, added: int, removed: int):
+        super().__init__("Recovered measurements changed")
+        self.metrics = metrics
+        self.delta = dict(added=added, removed=removed)
+
+
 def _ids(values):
     if (
         not isinstance(values, list)
@@ -105,7 +114,7 @@ def evaluate(frames, baseline=None) -> Metrics:
         raise ValueError("Frame counts differ")
 
     original, raw, visible = [], [], []
-    recovered = estimates = newly_hidden = 0
+    recovered = estimates = newly_hidden = added = removed = 0
     last_ms, pending = {}, set()
     old_to_new, new_to_old = defaultdict(set), defaultdict(set)
     for i, row in enumerate(frames):
@@ -134,10 +143,14 @@ def evaluate(frames, baseline=None) -> Metrics:
             if any(row[k] != old[k] for k in ("ms", "pts", "cut", "gap")):
                 raise ValueError(f"Timeline mismatch at frame {i}")
             prior, current = _boxes(old["players"]), _boxes(players)
-            if prior.keys() != current.keys():
+            missing, extra = prior.keys() - current.keys(), current.keys() - prior.keys()
+            if any(not box[-1] for box in missing | extra):
                 raise ValueError(f"Measurements changed or missing at frame {i}")
-            for box, old_id in prior.items():
-                new_id = current[box]
+            added += len(extra)
+            removed += len(missing)
+            newly_hidden += sum(prior[box] in old["visible"] for box in missing)
+            for box in prior.keys() & current.keys():
+                old_id, new_id = prior[box], current[box]
                 old_to_new[old_id].add(new_id)
                 new_to_old[new_id].add(old_id)
                 newly_hidden += old_id in old["visible"] and new_id not in row["visible"]
@@ -179,6 +192,8 @@ def evaluate(frames, baseline=None) -> Metrics:
         result["newly_hidden"] = newly_hidden
         result["joins"] = sum(len(ids) > 1 for ids in new_to_old.values())
         result["splits"] = sum(len(ids) > 1 for ids in old_to_new.values())
+    if added or removed:
+        raise RecoveryMismatch(result, added, removed)
     return result
 
 
@@ -203,7 +218,11 @@ def main(argv=None):
             raise ValueError("Use the historical count and at least the required reduction")
         base = json.loads(data)["frames"]
         before = evaluate(base)
-        after = evaluate(json.loads(args.analysis.read_text())["frames"], base)
+        delta = None
+        try:
+            after = evaluate(json.loads(args.analysis.read_text())["frames"], base)
+        except RecoveryMismatch as exc:
+            after, delta = exc.metrics, exc.delta
         current = before["visible"]["short"]
         reference = HISTORICAL_SHORT
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -212,7 +231,7 @@ def main(argv=None):
 
     visible = after["visible"]
     reduction = (reference - visible["short"]) / reference
-    failures = []
+    failures = ["recovered measurements changed"] if delta else []
     if visible["short"] >= current:
         failures.append("no short-gap improvement")
     if reduction < args.min_reduction:
@@ -237,6 +256,7 @@ def main(argv=None):
     if joins or splits:
         failures.append("identity joins or splits require independent labels")
     report = dict(
+        recovery_delta=delta,
         joins=joins,
         splits=splits,
         before=before,
@@ -248,7 +268,7 @@ def main(argv=None):
         failures=failures,
     )
     print(json.dumps(report, separators=(",", ":")))
-    return int(bool(failures))
+    return 2 if delta else int(bool(failures))
 
 
 if __name__ == "__main__":

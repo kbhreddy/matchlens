@@ -209,3 +209,67 @@ test("gate ledger separates estimates and short runs from measured rectangles", 
   assert.ok(!frames[1].visible.includes(3));
   assert.ok(frames[9].visible.includes(2));
 });
+
+test("tracklet consensus rescues a paired fragment without guessing through the gap", async () => {
+  const { steadyKits } = await import("../app/footage/kits.ts");
+  const raw = seq(16, [11, 12, 13]);
+  for (const f of raw) for (const p of f.players) {
+    p.consensus = { team: "A", role: "player", color: null };
+    p.team = null;
+  }
+  const original = structuredClone(raw);
+  const t = subject.continuity(raw, steadyKits(raw), () => 1);
+  assert.equal(t.frames[1].players[0].team, "A");
+  assert.equal(t.frames[14].players[0]?.team, "A");
+  assert.equal(t.estimates.flat().length, 0);
+  assert.deepEqual(raw, original);
+  raw[15].players = [];
+  assert.equal(subject.continuity(raw, steadyKits(raw), () => 1).frames[14].players.length, 0);
+});
+
+test("a weak measurement can inherit a supported kit without voting", async () => {
+  const { steadyKits } = await import("../app/footage/kits.ts");
+  const raw = seq(12);
+  raw.forEach((f, i) => {
+    const p = f.players[0];
+    p.team = null;
+    if (i === 5) Object.assign(p, { recovered: true, score: 0.15 });
+    else p.consensus = { team: "B", role: "player", color: null };
+  });
+  assert.equal(steadyKits(raw)[5].players[0].team, "B");
+  assert.equal(raw[5].players[0].team, null);
+  raw[5].gap = true;
+  assert.equal(steadyKits(raw)[5].players[0].team, null);
+});
+
+test("a tall merge cannot borrow confirmation from the returning player", () => {
+  const raw = seq(14, [2, 3]);
+  for (const [i, f] of raw.entries()) for (const p of f.players) {
+    p.consensus = { team: "A", role: "player", color: null };
+    if (i < 2) Object.assign(p, { h: 120, team: null });
+  }
+  const result = timeline(raw);
+  assert.equal(result.frames[0].players.length, 0);
+  assert.equal(result.frames[4].players.length, 1);
+});
+
+test("two isolated pairs cannot confirm each other across a missing interval", () => {
+  const raw = seq(10, [2, 3, 4, 5, 6, 7]);
+  for (const f of raw) for (const p of f.players)
+    p.consensus = { team: "A", role: "player", color: null };
+  assert.equal(timeline(raw).frames.flatMap((f) => f.players).length, 0);
+});
+
+test("an inconclusive tracklet stays neutral through conflicting local readings", async () => {
+  const { steadyKits } = await import("../app/footage/kits.ts");
+  const raw = seq(20);
+  for (const [i, f] of raw.entries()) {
+    const p = f.players[0];
+    p.team = i === 10 ? null : i > 14 ? "B" : "A";
+    p.consensus = { team: null, role: "unknown", color: null };
+  }
+  const original = structuredClone(raw);
+  const { frames } = subject.continuity(raw, steadyKits(raw), () => 1);
+  assert.ok(frames.every((f) => f.players.length === 1 && !f.players[0].team));
+  assert.deepEqual(raw, original);
+});

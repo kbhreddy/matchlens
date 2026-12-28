@@ -52,7 +52,7 @@ def allowed(request):
 
 
 def analysis_available():
-    return bool(find_spec("cv2") and find_spec("numpy")
+    return bool(find_spec("cv2") and find_spec("numpy") and find_spec("scipy")
                 and (PROJECT_ROOT / "data/local/models/yolox.onnx").is_file())
 
 
@@ -321,7 +321,7 @@ async def vision(job_id: str, request: Request):
             job.vision = "cancelled"
             (job.path / "vision.json").unlink(missing_ok=True)
     if request.method == "POST":
-        if not find_spec("cv2") or not find_spec("numpy"):
+        if not find_spec("cv2") or not find_spec("numpy") or not find_spec("scipy"):
             return error("Install the local video dependencies.", 503)
         if not job.synthetic and not (PROJECT_ROOT / "data/local/models/yolox.onnx").is_file():
             return error("Install the local YOLOX model as described in the README.", 503)

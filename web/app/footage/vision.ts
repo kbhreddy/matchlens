@@ -1,5 +1,10 @@
 export type Detection = {
   recovered?: boolean;
+  consensus?: {
+    team: "A" | "B" | null;
+    color: string | null;
+    role: "player" | "goalkeeper" | "official" | "unknown";
+  };
   opacity?: number;
   badge?: number;
   id: number;

@@ -2,6 +2,7 @@
 
 import json
 import sys
+from collections import defaultdict
 from fractions import Fraction
 from math import hypot
 from pathlib import Path
@@ -10,8 +11,11 @@ from typing import TypedDict
 import cv2 as cv
 import numpy as np
 
+from api.association import assign, stitch, torso
+from api.camera_motion import CameraMotion
 from api.detection import Kits, Tracks, YoloX, graphic_ball, graphic_players, shirt_number
 from api.pitch_vision import PitchMapper, project
+from api.track_kits import vote_kits
 
 
 def field_mask(hsv):
@@ -83,21 +87,28 @@ def ball_observation(boxes, mask, last, ms):
     return dict(x=u, y=v, score=score)
 
 
-def changed_view(previous, current, old_matrix, matrix, shape, tracks, ms):
+def changed_view(previous, current, old_matrix, matrix, shape, tracks, ms, affine=None):
     """Two grass-dominated views can have nearly identical colour histograms."""
     height, width = shape
     if matrix is not None and old_matrix is not None:
         probes = [(width * u, height / 2) for u in (0.25, 0.5, 0.75)]
         for x, y in probes:
-            before, after = project(old_matrix, x, y), project(matrix, x, y)
+            u, v = (x, y) if affine is None else affine @ [x, y, 1.]
+            before, after = project(old_matrix, x, y), project(matrix, u, v)
             if before and after and hypot(after[0] - before[0], after[1] - before[1]) > 6:
                 return True
     if min(len(previous), len(current)) < 4:
         return False
     # Reset even a plausible local match if most of the formation jumped.
+    def aligned(q):
+        x, y = q["x"], q["y"]
+        if affine is not None:
+            x, y = affine @ [x, y, 1.]
+        return x, y, q["h"]
+
+    predicted = [aligned(q) for q in previous]
     matches = sum(
-        any(hypot(p["x"] - q["x"], p["y"] - q["y"]) < max(6, q["h"] * 0.7)
-            for q in previous)
+        any(hypot(p["x"] - x, p["y"] - y) < h * 0.7 for x, y, h in predicted)
         for p in current
     )
     return matches < 0.4 * len(current) and not tracks.consistent_pan(current, ms)
@@ -117,13 +128,21 @@ class Scene:
     def __init__(self, detector):
         self.detector = detector
         self.tracks = Tracks()
+        self.boundaries = set()
+        self.transforms = {}
+        self.camera = CameraMotion()
         self.kits = Kits()
         self.thumb = None
         self.previous = None
         self.reset()
 
+    def finish_shot(self):
+        self.boundaries.update(stitch(self.tracks.runs, self.tracks.fallback))
+
     def reset(self):
-        self.tracks.last.clear()
+        self.finish_shot()
+        self.tracks.reset()
+        self.camera.reset()
         self.kits.support.clear()
         self.kits.alternates.clear()
         self.mapper = PitchMapper()
@@ -157,12 +176,15 @@ class Scene:
             else:
                 matrix = self.mapper.update(image)
                 players, candidates, samples = observe(image, boxes, field, self.kits, matrix)
+                affine = self.camera.update(image, players)
                 if changed_view(self.players, players, self.matrix, matrix, field.shape,
-                                self.tracks, ms):
+                                self.tracks, ms, affine):
                     self.reset()
+                    affine = self.camera.update(image, players)
                     cut = True
                 self.players, self.matrix = players, matrix
-                self.tracks.update(players, ms)
+                features = [torso(image, p) for p in players]
+                self.transforms[ms] = self.tracks.update(players, ms, features, affine)
                 self.kits.confirm(players, candidates, ms)
                 self.kits.confirm_colours(players, samples)
                 if reserve is not None and weak and self.kits.centres is not None:
@@ -196,66 +218,111 @@ class Scene:
         )
 
 
-def recover(frames, reserves):
-    """Recheck weaker measurements only inside a short, already associated gap."""
-    def close(a, b):
-        return hypot(a["x"] + a["w"] / 2 - b["x"] - b["w"] / 2,
-                     a["y"] + a["h"] / 2 - b["y"] - b["h"] / 2) <= 0.68 * min(a["h"], b["h"])
+def _weak_cost(left, right, fraction, players, candidates, edges):
+    """Score real reserves against both strong boundaries of a missing interval."""
 
+    def centre(p):
+        return p["x"] + p["w"] / 2, p["y"] + p["h"] / 2
+
+    a, b = centre(left), centre(right)
+    x, y = (u + (v - u) * fraction for u, v in zip(a, b, strict=True))
+    h = left["h"] + (right["h"] - left["h"]) * fraction
+    team = left["team"] or right["team"]
+
+    def competes(other, u, v):
+        cx, cy = centre(other)
+        separation = hypot(u - cx, v - cy) / h
+        if separation >= 0.4:
+            return False
+        if separation < 0.2 or not team or other["team"] in (team, None):
+            return True
+        # Overlap is supported only if both flanks independently locate
+        # the opponent, and both centres favour their own trajectories.
+        anchors = [next((r for r in edge if r["id"] == other["id"]), None) for edge in edges]
+        if any(r is None or r["team"] != other["team"] for r in anchors):
+            return True
+        first, last = map(centre, anchors)
+        ox, oy = (s + (e - s) * fraction for s, e in zip(first, last, strict=True))
+        return hypot(u - x, v - y) >= hypot(u - ox, v - oy) or hypot(cx - ox, cy - oy) >= hypot(
+            cx - x, cy - y
+        )
+
+    costs = np.full(len(candidates), np.inf)
+    for j, q in enumerate(candidates):
+        u, v = centre(q)
+        if team and q["team"] and team != q["team"]:
+            continue
+        if any(competes(other, u, v) for other in players):
+            continue
+        costs[j] = hypot(x - u, y - v) / (0.3 * h) + 1.8 * abs(q["h"] / h - 1)
+    return costs
+
+
+def _stabilized(players, matrix):
+    """Project centres and sizes for assignment only. Preserve original list order."""
+    if matrix is None:
+        return players
+    scale = hypot(matrix[0, 0], matrix[1, 0])
+    result = []
+    for p in players:
+        x, y = matrix @ [p["x"] + p["w"] / 2, p["y"] + p["h"] / 2, 1.0]
+        w, h = p["w"] * scale, p["h"] * scale
+        result.append(dict(p, x=x - w / 2, y=y - h / 2, w=w, h=h))
+    return result
+
+
+def recover(frames, reserves, boundaries=(), transforms=None):
+    """Second assignment stage. Weak boxes cannot start tracks or vote on kits."""
     last = {}
-    proposals = []
-    claimed, contested = set(), set()
+    requests = defaultdict(list)
+    strong, weak_boxes = [], []
     for i, frame in enumerate(frames):
+        matrix = transforms.get(frame["ms"]) if transforms else None
+        strong.append(_stabilized(frame["players"], matrix))
+        weak_boxes.append(_stabilized(reserves[i], matrix))
         if frame["cut"] or frame["gap"] or not frame["players"]:
             last.clear()
-        for p in frame["players"]:
+        for p in strong[i]:
             prior = last.get(p["id"])
-            last[p["id"]] = (i, p)
-            if prior is None:
+            last[p["id"]] = i, p
+            if prior is None or (frame["ms"], p["id"]) in boundaries:
                 continue
             j, a = prior
             dt = frame["ms"] - frames[j]["ms"]
             h = min(a["h"], p["h"])
-            if (j == i - 1 or not 0 < dt <= 180 or not close(a, p)
-                    or max(a["h"], p["h"]) > 1.25 * h
-                    or (a["team"] and p["team"] and a["team"] != p["team"])):
+            if (
+                j == i - 1
+                or not 0 < dt <= 250
+                or max(a["h"], p["h"]) > 1.4 * h
+                or (a["team"] and p["team"] and a["team"] != p["team"])
+            ):
                 continue
-            team = a["team"] or p["team"]
-            additions = []
-            previous = a
+            displacement = hypot(
+                a["x"] + a["w"] / 2 - p["x"] - p["w"] / 2, a["y"] + a["h"] / 2 - p["y"] - p["h"] / 2
+            )
+            if displacement > h * (0.55 + dt / 400):
+                continue
             for k in range(j + 1, i):
-                t = (frames[k]["ms"] - frames[j]["ms"]) / dt
-                x = (1 - t) * (a["x"] + a["w"] / 2) + t * (p["x"] + p["w"] / 2)
-                y = (1 - t) * (a["y"] + a["h"] / 2) + t * (p["y"] + p["h"] / 2)
+                fraction = (frames[k]["ms"] - frames[j]["ms"]) / dt
+                edges = strong[j], strong[i]
+                costs = _weak_cost(a, p, fraction, strong[k], weak_boxes[k], edges)
+                requests[k].append(((p["id"], j, i), costs))
 
-                def distance(q, x=x, y=y):
-                    return hypot(q["x"] + q["w"] / 2 - x, q["y"] + q["h"] / 2 - y)
-
-                if any(distance(q) < 0.4 * h for q in frames[k]["players"]):
-                    break
-                nearby = [q for q in reserves[k] if 0.8 * h <= q["h"] <= 1.25 * h
-                          and distance(q) < 0.2 * h]
-                if len(nearby) != 1:
-                    break
-                q = nearby[0]
-                if not close(previous, q) or (team and q["team"] and q["team"] != team):
-                    break
-                previous = q
-                team = team or q["team"]
-                if id(q) in claimed:
-                    contested.add(id(q))
-                claimed.add(id(q))
-                additions.append((k, q))
-            else:
-                if close(previous, p):
-                    proposals.append((p["id"], additions))
-
-    # Resolve competing returns before writing, independent of detection order.
-    for track, additions in proposals:
-        if not any(id(q) in contested for _, q in additions):
-            for k, q in additions:
-                # Weak colour can veto a match, never vote for a kit.
-                frames[k]["players"].append(dict(q, id=track, team=None, recovered=True))
+    matched = defaultdict(list)
+    for k, rows in requests.items():
+        costs = np.array([row[1] for row in rows])
+        for i, j in assign(costs):
+            limit = costs[i, j] + 0.2
+            if (costs[i] < limit).sum() != 1 or (costs[:, j] < limit).sum() != 1:
+                continue
+            matched[rows[i][0]].append((k, reserves[k][j]))
+    for (track, start, end), boxes in matched.items():
+        if len(boxes) != end - start - 1 or len({p["team"] for _, p in boxes if p["team"]}) > 1:
+            continue
+        for k, p in boxes:
+            weak = dict(p, id=track, team=None, recovered=True)
+            weak.pop("color", None)
+            frames[k]["players"].append(weak)
 
 
 def analyze(job: Path, demo: bool):
@@ -289,8 +356,12 @@ def analyze(job: Path, demo: bool):
                 (job / "vision-progress.txt").write_text(str((n + 1) * 99 // len(pts)))
         if not frames or video.read()[0]:
             raise ValueError("Incomplete ledger")
+        scene.finish_shot()
         if not demo:
-            recover(frames, reserves)
+            recover(frames, reserves, scene.boundaries, scene.transforms)
+            vote_kits(
+                frames, video.get(cv.CAP_PROP_FRAME_WIDTH), video.get(cv.CAP_PROP_FRAME_HEIGHT)
+            )
         result = dict(
             state="ready",
             progress=100,

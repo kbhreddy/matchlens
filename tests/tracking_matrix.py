@@ -81,13 +81,14 @@ def ticks(case):
         yield pts, round(pts * 1000 / case.fps)
 
 
-def observations(case):
+def observations(case, *, offline=False):
     import numpy as np
 
     from api.vision_worker import Scene
 
     detector = Mock()
     scene = Scene(detector)
+    frames = []
     for pts, ms in ticks(case):
         grass, patches, boxes = sample(case, ms)
         image = np.full((case.width * 9 // 16, case.width, 3), grass, np.uint8)
@@ -99,7 +100,14 @@ def observations(case):
 
         # Sort by location so input order cannot carry identity through the crossing.
         detector.detect.return_value = [(*box, 0.9) for box in sorted(boxes.values())], []
-        yield scene.frame(image, ms, pts, False)
+        frame = scene.frame(image, ms, pts, False)
+        if offline:
+            frames.append(frame)
+        else:
+            yield frame
+    if offline:
+        scene.finish_shot()
+        yield from frames
 
 
 def evaluate(case, frames):

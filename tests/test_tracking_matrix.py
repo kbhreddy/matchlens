@@ -3,7 +3,7 @@
 import unittest
 from importlib.util import find_spec
 
-from tracking_matrix import CASES, VARIATIONS, evaluate, observations, sample, ticks
+from tracking_matrix import CASES, evaluate, observations, sample, ticks
 
 BY_NAME = {case.name: case for case in CASES}
 
@@ -23,11 +23,15 @@ def labelled(case):
 
 
 class TrackingMatrix(unittest.TestCase):
-    @unittest.skipUnless(find_spec("cv2") and find_spec("numpy"), "Video dependencies missing")
+    @unittest.skipUnless(
+        find_spec("cv2") and find_spec("numpy") and find_spec("scipy"),
+        "Video dependencies missing",
+    )
     def test_tracker_preserves_ids_across_variations(self):
-        for case in VARIATIONS:
+        for case in CASES:
             with self.subTest(case=case.name):
                 self.assertEqual(evaluate(case, observations(case))["failures"], [])
+                self.assertEqual(evaluate(case, observations(case, offline=True))["failures"], [])
 
     def test_oracle_accepts_complete_tracks_and_distinct_shots(self):
         for case in CASES:

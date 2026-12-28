@@ -145,9 +145,30 @@ export function ink(color?: string) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18 ? "#000" : "#fff";
 }
 
+function trackletKits(frames: Frame[]): Frame[] {
+  const display = frames.map((frame) => ({
+    ...frame,
+    players: frame.players.map((p) => ({ ...p })),
+  }));
+  const supported = new Map<number, Detection["consensus"]>();
+  for (const f of display) {
+    if (f.gap || f.cut || !f.players.length) supported.clear();
+    for (const p of f.players) {
+      if (!p.recovered) supported.set(p.id, p.consensus);
+      const vote = supported.get(p.id);
+      if (!vote) continue;
+      p.team = vote.team;
+      p.color = vote.color ?? undefined;
+    }
+  }
+  return display;
+}
+
 // Colour hints are display metadata only. Both sides of a brief ambiguous
 // reading must agree. Never cross missing people, cuts, jumps or new IDs.
 export function steadyKits(frames: Frame[]): Frame[] {
+  if (frames.some((f) => f.players.some((p) => p.consensus)))
+    return trackletKits(frames);
   const display = frames.map((f, i) => ({
     ...f,
     players: f.players.map((p) => {

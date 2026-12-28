@@ -1,5 +1,116 @@
 # MatchLens V2.5 development handoff
 
+## 6B.5 · Offline tracking and kit evidence
+
+**Continuity gate failed.** Compared with `5b58ee8`, the default overlay
+shows 82 short interruptions, up from 68. The reduction from 456 is now
+82.0175%, down from 85.0877%. Meeting 95% requires at most 22. Treat this
+as development work pending further validation.
+
+YOLOX remains the only real footage detector. The tracker fits a robust
+affine transform to masked pitch features, with a formation fallback.
+In 1,647 tracking frames, 1,636 used pitch features, five used formation
+translation and six used no transform. The 39–44 s pan used pitch features
+on 198 of 202 frames.
+It uses linear assignment on strong detections, torso appearance and up to
+two seconds of inactive memory. Ten unambiguous, non-overlapping links were
+made offline on the local broadcast. The second assignment uses measured
+weak candidates with strong support on both sides. A stitch alone cannot
+authorize weak recovery. Cuts and source gaps reset association. Tracklet
+votes use elapsed time and confidence. Raw observations remain available
+for inspection. Liquid Glass and box smoothing are unchanged.
+
+| Same 49.058 s local input | 5b58ee8 | 6B.5 | Football trial on 6B.5 |
+| --- | ---: | ---: | ---: |
+| Short gaps before recovery | 403 | 387 | 283 |
+| Short gaps after recovery | 193 | 157 | 206 |
+| Visible short gaps | 68 | 82 | 73 |
+| Visible gaps of all durations | 147 | 174 | 158 |
+| Filtered measurements | 440 | 294 | 718 |
+| Measurements shown | 25,155 | 25,464 | 29,150 |
+| Separate display estimates | 10 | 10 | 31 |
+| Adjacent same-ID colour changes | 191 | 0 | 0 |
+| Neutral display marks | 965 | 755 | 1,179 |
+| Mean centre deviation | 0.273 px | 0.288 px | 0.277 px |
+| Matched centres on four labelled frames | 53/63 | 53/63 | 63/63 |
+
+All 25,151 original YOLOX rectangles and 1,820 frame times are intact.
+Of 444 earlier weak detections, 439 remain and 168 more are accepted.
+Every weak observation matches a saved low-confidence proposal on its
+source frame. No ID repeats within a frame or crosses a cut or source gap.
+The strict gate rejects the changed set with exit 2 and now emits
+diagnostics on rejection. Fifteen previously displayed measurements are
+absent from the default view, including five omitted weak detections.
+The ID mapping on common boxes has 88 joins and 79 splits. Continuous
+independent labels are needed to tell corrections from errors.
+
+Of the 82 short returns, 42 persist, 29 touch a previously filtered box,
+seven reconnect different IDs and four span formerly occupied intervals.
+With weak recovery and stitching but without fragment rescue, there are
+61 visible short gaps and 353 filtered boxes. Showing 59 additional
+measurements exposes 21 more short gaps. Without weak recovery the new
+tracker shows 131 short gaps. Avoid reducing the count by hiding people.
+
+- **13.46–13.83 s** · The blue player keeps ID 73 across the overlap
+  instead of changing from 82 to 96. A merged detection still covers the
+  player and official at 13.492 s. The missing player remains absent.
+- **22–24 s** · Nine short returns. Merged observations at 22.092 and
+  22.125 s form a filtered fragment. Another pair merges at 23.958 s.
+  Both measured players are visible by 24.008 s.
+- **39–44 s** · Four short returns at 39.325, 42.675, 42.958 and 43.658 s.
+  Touchline overlap, a source gap at 42.333 s and weak-only proposals
+  during the pan at 42.992 and 43.592 s remain limiting factors.
+
+The labelled synthetic minute improved from 162 to 60 ID switches.
+Same-ID returns after more than 400 ms rose from 3/105 to 89/105.
+There were 23,268 matches from 26,400 labels. Adjacent same-ID role
+changes are zero by construction for strong observations. Earlier output
+had no role field. Abstention is allowed and the role and colour results
+measure consistency only. No goalkeeper was confirmed on this broadcast.
+
+Replaying saved people proposals from the AGPL-3.0 football model reduced
+visible short interruptions by nine relative to current YOLOX. It also
+filtered 424 more measurements. The experiment excludes ball tracking.
+On 40 warm inputs, median forward time on the development Mac was 124.43 ms
+for OpenCV DNN, 76.45 ms for ONNX Runtime CPU and 15.42 ms for Core ML
+with CPU fallback. Load plus first inference took 326, 186 and 2,060 ms
+respectively. Counts agreed, but box equivalence was not tested. Neither
+the candidate nor ONNX Runtime was added to production.
+
+### Reproduction and review
+
+Install the updated video requirements including SciPy. The local
+`5b58ee8` ledger matches the pinned 6B.4 digest. Keep all recordings,
+worker results, ledgers and renders in private storage.
+
+```sh
+PYTHONPATH=. .venv/bin/python tests/tracking_matrix.py
+node --no-warnings web/tests/tracking-ledger.mjs reports/6b5/result.json > reports/6b5/result-ledger.json
+.venv/bin/python tests/tracking_gate.py --baseline reports/6b5/5b58ee8.json reports/6b5/result-ledger.json --historical-short 456 --min-reduction 0.95
+```
+
+Claude Opus 5.5 reviewed the scoped diff and aggregate metrics against
+`5b58ee8`. Follow-up changes guard against opposing-kit joins, weak
+recovery at stitches, out-of-bounds torso crops and fragments confirming
+each other. Offline linking compares only temporally eligible endpoints.
+The decoder limits analysis to 60 seconds and 3,600 frames.
+
+Ruff, Pyright, 386 Python tests, TypeScript, 105 Node tests, production
+build and synthetic browser flow passed. The matrix passes 13/13 online
+and after stitching, including 500 ms disappearance and 450 ms crossing.
+The live upload reproduced the replay on all 1,820 frames. Full Chrome
+playback sampled 1,434 distinct times with zero stale marks or ID or kit
+disagreements against the display ledger. Raw seeking, recovered box
+selection and Chrome and WebKit checks at five widths passed. Open the
+ignored local report at `reports/6b5/index.html` for both full comparisons,
+quarter-speed clips, gate JSON and the 82 timestamps. Browser captures
+align approximately. The diagnostic render preserves source timing.
+
+Before release, obtain independent ID and role labels around the remaining
+merges and verify the four additional permitted broadcasts pending owner
+supply. One broadcast plus synthetic variation tests cannot establish
+generalization. Video experience, release and interview prep remain later work.
+
 ## 6B.4 · Detector ceiling and continuity checks
 
 **The 95% target remains open.** Replaying the same 49.058 s source reproduced
