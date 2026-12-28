@@ -1,0 +1,299 @@
+import type { Detection, Frame } from "./vision";
+
+export type Palette = Partial<Record<"A" | "B", string>>;
+export type FixtureKits = {
+  home: string;
+  away: string;
+  shirts?: { home: string; away: string };
+};
+export type Kits = {
+  A: { color?: string; label: string };
+  B: { color?: string; label: string };
+  source?: "Scoreboard" | "Lineups" | "Synthetic";
+  codes?: string[];
+};
+
+const aliases: Record<string, string> = {
+  "manchester united": "MUN",
+  "manchester city": "MCI",
+  "nottingham forest": "NFO",
+  "tottenham hotspur": "TOT",
+  "newcastle united": "NEW",
+  "west ham united": "WHU",
+  "brighton and hove albion": "BHA",
+  "leicester city": "LEI",
+  "swansea city": "SWA",
+  "bayern munich": "BAY",
+  "1. fc köln": "KOE",
+  "real madrid": "RMA",
+  "paris saint germain": "PSG",
+};
+
+function accepts(team: string, code: string) {
+  const key = team.toLowerCase().replaceAll("-", " ").trim();
+  if (Object.hasOwn(aliases, key)) return aliases[key] === code;
+  const words = key.toUpperCase().split(/\s+/);
+  return (
+    words[0].slice(0, 3) === code || words.map((w) => w[0]).join("") === code
+  );
+}
+
+function valid(value?: string): value is string {
+  return !!value && /^#[0-9a-f]{6}$/i.test(value);
+}
+function rgb(hex: string) {
+  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+}
+function swatch(shirt: string, tile?: string) {
+  if (!tile || distance(shirt, tile) > 65) return shirt;
+  const chroma = (hex: string) => Math.max(...rgb(hex)) - Math.min(...rgb(hex));
+  return chroma(tile) > chroma(shirt) + 20 ? tile : shirt;
+}
+
+function distance(first: string, second: string) {
+  const other = rgb(second);
+  const diff = rgb(first).map((v, i) => v - other[i]);
+  return Math.hypot(...diff);
+}
+
+// Match both sides independently. Never infer a club from screen position,
+// fixture order, or a single team colour.
+export function legend(
+  fixture: FixtureKits,
+  palette: Palette = {},
+  tiles?: Record<string, string> | null,
+  synthetic = false,
+): Kits {
+  const { A, B } = palette;
+  const result: Kits = {
+    A: { color: valid(A) ? A : undefined, label: "Kit A" },
+    B: { color: valid(B) ? B : undefined, label: "Kit B" },
+  };
+  if (!valid(A) || !valid(B)) return result;
+  const entries = Object.entries(tiles ?? {}).filter(
+    ([key, value]) => /^[A-Z]{3}$/.test(key) && valid(value),
+  );
+  const evidence: {
+    home: string;
+    away: string;
+    source: NonNullable<Kits["source"]>;
+  }[] = [];
+  let names = ["Home", "Away"];
+  if (synthetic) {
+    names = ["NBK", "HBR"];
+    evidence.push({ home: "#fffaf0", away: "#ff6741", source: "Synthetic" });
+  } else {
+    if (entries.length === 2) {
+      const home = entries.filter(
+        ([code]) => accepts(fixture.home, code) && !accepts(fixture.away, code),
+      );
+      const away = entries.filter(
+        ([code]) => accepts(fixture.away, code) && !accepts(fixture.home, code),
+      );
+      if (home.length !== 1 || away.length !== 1) return result;
+      names = [home[0][0], away[0][0]];
+      result.codes = names;
+      evidence.push({
+        home: home[0][1],
+        away: away[0][1],
+        source: "Scoreboard",
+      });
+    }
+    if (
+      fixture.shirts &&
+      valid(fixture.shirts.home) &&
+      valid(fixture.shirts.away)
+    )
+      evidence.push({ ...fixture.shirts, source: "Lineups" });
+  }
+  let homeA: boolean | undefined;
+  for (const { home, away, source } of evidence) {
+    const a = distance(A, home),
+      b = distance(A, away),
+      c = distance(B, home),
+      d = distance(B, away);
+    const direct = a + 35 < b && d + 35 < c && Math.max(a, d) < 125;
+    const reverse = b + 35 < a && c + 35 < d && Math.max(b, c) < 125;
+    if (!direct && !reverse) continue;
+    if (homeA !== undefined && homeA !== direct)
+      return { ...result, source: undefined };
+    homeA = direct;
+    result.source = source;
+  }
+  if (homeA !== undefined) {
+    const score = evidence.find((e) => e.source === "Scoreboard");
+    if (score) {
+      result.A.color = swatch(A, homeA ? score.home : score.away);
+      result.B.color = swatch(B, homeA ? score.away : score.home);
+    }
+    result.A.label = names[homeA ? 0 : 1];
+    result.B.label = names[homeA ? 1 : 0];
+  }
+  return result;
+}
+
+export function marker(player: Pick<Detection, "team" | "color">, kits: Kits) {
+  if (valid(player.color)) return player.color;
+  return player.team ? kits[player.team].color : undefined;
+}
+
+export function ink(color?: string) {
+  if (!valid(color)) return "#031b27";
+  const [r, g, b] = rgb(color)
+    .map((c) => c / 255)
+    .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18 ? "#000" : "#fff";
+}
+
+// Colour hints are display metadata only. Both sides of a brief ambiguous
+// reading must agree. Never cross missing people, cuts, jumps or new IDs.
+export function steadyKits(frames: Frame[]): Frame[] {
+  const display = frames.map((f, i) => ({
+    ...f,
+    players: f.players.map((p) => {
+      if (p.color) return p;
+      function adjacent(step: number) {
+        let last = p;
+        for (let k = i + step; k >= 0 && k < frames.length; k += step) {
+          const boundary = frames[Math.max(k, k - step)];
+          if (
+            boundary.cut ||
+            boundary.gap ||
+            Math.abs(frames[k].ms - f.ms) > 150
+          )
+            return;
+          const other = frames[k].players.find((v) => v.id === p.id);
+          if (
+            !other ||
+            Math.hypot(other.x - last.x, other.y - last.y) >
+              0.75 * Math.min(other.h, last.h)
+          )
+            return;
+          if (other.color || other.team) return other;
+          last = other;
+        }
+      }
+      const before = adjacent(-1),
+        after = adjacent(1);
+      if (
+        !before ||
+        !after ||
+        before.team !== after.team ||
+        before.color !== after.color ||
+        (p.team && p.team !== before.team)
+      )
+        return p;
+      if (before.color) return { ...p, color: before.color };
+      return !p.team && before.team ? { ...p, team: before.team } : p;
+    }),
+  }));
+
+  // A distinct keeper or official shirt can overlap a main kit under
+  // changing light. Require sustained agreement on a continuous track.
+  type Run = {
+    team: Detection["team"];
+    last: Detection;
+    members: Detection[];
+    votes: Map<string, number>;
+  };
+  const runs = new Map<number, Run>();
+  function finish({ votes, members }: Run) {
+    const winner = [...votes].find(
+      ([, n]) => n >= 5 && n >= members.length * 0.65,
+    );
+    if (!winner) return;
+    for (const p of members) if (!p.color && p.team) p.color = winner[0];
+  }
+  for (const [i, f] of frames.entries()) {
+    const seen = new Set<number>();
+    for (const [j, p] of f.players.entries()) {
+      seen.add(p.id);
+      let run = runs.get(p.id);
+      if (
+        run &&
+        (f.gap ||
+          f.cut ||
+          f.ms <= frames[i - 1].ms ||
+          f.ms - frames[i - 1].ms > 150 ||
+          Math.hypot(p.x - run.last.x, p.y - run.last.y) >
+            0.75 * Math.min(p.h, run.last.h) ||
+          (p.team && run.team && p.team !== run.team))
+      ) {
+        finish(run);
+        run = undefined;
+      }
+      if (!run) {
+        run = { team: null, last: p, members: [], votes: new Map() };
+        runs.set(p.id, run);
+      }
+      const copy = { ...display[i].players[j] };
+      display[i].players[j] = copy;
+      run.members.push(copy);
+      run.team = p.team ?? run.team;
+      run.last = p;
+      if (p.color) run.votes.set(p.color, (run.votes.get(p.color) ?? 0) + 1);
+    }
+    for (const [id, run] of runs)
+      if (!seen.has(id)) {
+        finish(run);
+        runs.delete(id);
+      }
+  }
+  runs.forEach(finish);
+  // A track can briefly straddle a second person or an advertising board.
+  // After a distinct shirt, wait for two real team readings before adding
+  // a club badge. Never use a filled-in reading as the second vote.
+  const others = new Map<
+    number,
+    { ms: number; color: string; last: Detection }
+  >();
+  for (const [i, f] of frames.entries()) {
+    if (f.cut || f.gap || (i && f.ms <= frames[i - 1].ms)) others.clear();
+    const seen = new Set<number>();
+    for (const [j, p] of f.players.entries()) {
+      seen.add(p.id);
+      const old = others.get(p.id);
+      const shown = display[i].players[j];
+      const continuous =
+        old &&
+        f.ms - old.ms <= 150 &&
+        Math.hypot(old.last.x - p.x, old.last.y - p.y) <
+          0.75 * Math.min(old.last.h, p.h);
+      if (continuous && shown.color && distance(shown.color, old.color) < 70)
+        shown.color = old.color;
+      if (shown.color) {
+        others.set(p.id, { ms: f.ms, color: shown.color, last: p });
+      } else if (
+        continuous &&
+        !(p.team && p.team === old.last.team && !old.last.color)
+      ) {
+        if (!shown.color) shown.team = null;
+        old.last = p;
+      } else others.delete(p.id);
+    }
+    for (const id of others.keys()) if (!seen.has(id)) others.delete(id);
+  }
+  return display;
+}
+
+// Fade the three-letter badge on approach to another player, avoiding a
+// sudden jump to the other side of the box. Keep the box itself visible.
+export function badgeOpacity(
+  player: Detection,
+  players: Detection[],
+  size: number,
+) {
+  const x = player.x + player.w / 2;
+  const y =
+    player.y > 30 * size
+      ? player.y - 13 * size
+      : player.y + player.h + 13 * size;
+  let opacity = 1;
+  for (const p of players) {
+    if (p.id === player.id) continue;
+    const dx = Math.abs(x - p.x - p.w / 2) - p.w / 2 - 15 * size;
+    const dy = Math.abs(y - p.y - p.h / 2) - p.h / 2 - 8 * size;
+    opacity = Math.min(opacity, Math.max(0, dx, dy) / (9 * size));
+  }
+  return opacity;
+}

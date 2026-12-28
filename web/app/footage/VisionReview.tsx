@@ -1,4 +1,6 @@
-import { useState } from "react";
+import type { guides } from "./guides";
+import { badgeOpacity, marker, ink, type Kits } from "./kits";
+import { useState, type CSSProperties } from "react";
 import { ChevronDown, Map as MapIcon, Shirt } from "lucide-react";
 import {
   confirmedShirt,
@@ -10,14 +12,16 @@ import {
 } from "./vision";
 
 type Selection = {
+  kits: Kits;
   frame: Frame | null;
   selected: Span | null;
   pick: (id: number | null) => void;
   reviews: Review[];
 };
 
-function kit(player: Detection) {
-  return player.team ? "Kit " + player.team : "Unknown kit";
+function kit(player: Detection, kits: Kits) {
+  if (player.color) return "Other kit";
+  return player.team ? kits[player.team].label : "Unknown kit";
 }
 
 function confirmed(reviews: Review[], id: number, ms: number) {
@@ -27,13 +31,19 @@ function confirmed(reviews: Review[], id: number, ms: number) {
 // The SVG and video share a viewport. SVG's default xMidYMid meet matches
 // object-fit: contain, including letterboxing on portrait and wide clips.
 export function Overlay({
+  estimates,
+  kits,
   frame,
   selected,
   pick,
   reviews,
   width,
   height,
-}: Selection & { width: number; height: number }) {
+}: Selection & {
+  width: number;
+  height: number;
+  estimates: ReturnType<typeof guides>[number];
+}) {
   if (!frame) return null;
   const size = Math.min(width, height) / 540;
   const ball = frame.ball;
@@ -43,7 +53,23 @@ export function Overlay({
       viewBox={`0 0 ${width} ${height}`}
       aria-hidden="true"
     >
+      {estimates?.map((p) => (
+        <rect
+          className="vision-estimate"
+          key={p.id}
+          x={p.x}
+          y={p.y}
+          width={p.w}
+          height={p.h}
+          stroke={marker(p, kits) ?? "#eff5ff"}
+          vectorEffect="non-scaling-stroke"
+          strokeWidth="2"
+          strokeDasharray="4 3"
+        />
+      ))}
       {frame.players.map((p) => {
+        const color = marker(p, kits);
+        const contrast = ink(color);
         const active = p.id === selected?.id;
         const pad = size * (active ? 6 : 3);
         const w = p.w + pad * 2,
@@ -52,61 +78,74 @@ export function Overlay({
         const corners = `M0 ${tip}V0H${tip} M${w - tip} 0H${w}V${tip}
           M0 ${h - tip}V${h}H${tip} M${w - tip} ${h}H${w}V${h - tip}`;
         const shirt = confirmed(reviews, p.id, frame.ms);
-        const label = shirt != null ? "#" + shirt : active ? "T" + p.id : null;
-        const offset = (label ? 14 : 7) * size;
+        const code =
+          p.team && !p.color && kits.source ? kits[p.team].label : null;
+        const label = shirt != null ? "#" + shirt : active ? "T" + p.id : code;
+        const compact = !!code && !active && shirt == null;
+        const labelSize = compact ? size * 0.72 : size;
+        const offset = (label ? 14 : 7) * labelSize;
         return (
           <g
             key={p.id}
             data-track={p.id}
             data-kit={p.team ?? "unknown"}
+            style={{ color }}
+            data-other={!!p.color}
             transform={`translate(${p.x - pad} ${p.y - pad})`}
           >
             <rect
               width={w}
               height={h}
               stroke="currentColor"
-              opacity={active ? 1 : 0.55}
+              opacity={active ? 1 : 0.8}
               vectorEffect="non-scaling-stroke"
             />
-            <path d={corners} stroke="#031b27" strokeWidth={active ? 5 : 3.5} />
+            <path
+              d={corners}
+              stroke={contrast}
+              strokeOpacity=".7"
+              strokeWidth={active ? 5 : 3.5}
+            />
             <path
               d={corners}
               stroke="currentColor"
-              strokeWidth={active ? 3 : 2}
+              strokeWidth={active ? 3.1 : 2.2}
             />
             <g
-              transform={`translate(${w / 2} ${p.y > 30 * size ? -offset : h + offset}) scale(${size})`}
+              transform={`translate(${w / 2} ${p.y > 30 * size ? -offset : h + offset}) scale(${labelSize})`}
+              opacity={compact ? badgeOpacity(p, frame.players, size) : 1}
               fill="currentColor"
-              stroke="#031b27"
+              stroke={contrast}
             >
               {label && (
-                <>
+                <g className={compact ? "vision-team-label" : undefined}>
                   <rect
-                    x="-30"
+                    x={compact ? -20 : -30}
                     y="-10"
-                    width="60"
+                    width={compact ? 40 : 60}
                     height="20"
-                    rx="6"
+                    rx={compact ? 3 : 6}
                     stroke={active ? "white" : "#031b27"}
                   />
                   <text
-                    x="6"
+                    x={compact ? 0 : 6}
                     y="5"
                     fontSize="14"
                     fontWeight="700"
                     textAnchor="middle"
-                    fill="#031b27"
+                    fill={contrast}
                     stroke="none"
                   >
                     {label}
                   </text>
-                </>
+                </g>
               )}
               <g
-                transform={label ? "translate(-21 0)" : undefined}
-                fill={label ? "#031b27" : "currentColor"}
+                className={compact ? "vision-team-symbol" : undefined}
+                transform={label && !compact ? "translate(-21 0)" : undefined}
+                fill={label && !compact ? contrast : "currentColor"}
               >
-                {p.team === "A" ? (
+                {!p.color && p.team === "A" ? (
                   <circle r="4.5" />
                 ) : (
                   <rect
@@ -115,7 +154,7 @@ export function Overlay({
                     width="8"
                     height="8"
                     rx="1"
-                    transform={p.team ? undefined : "rotate(45)"}
+                    transform={p.team && !p.color ? undefined : "rotate(45)"}
                   />
                 )}
               </g>
@@ -149,17 +188,30 @@ export function Overlay({
   );
 }
 
-export function KitLegend() {
+export function KitLegend({ kits }: { kits: Kits }) {
   return (
     <div className="vision-legend">
-      <span data-kit="A">Kit A</span>
-      <span data-kit="B">Kit B</span>
-      <span data-kit="unknown">Unknown</span>
+      {(["A", "B"] as ("A" | "B")[])
+        .sort(
+          (a, b) =>
+            (kits.codes?.indexOf(kits[a].label) ?? 0) -
+            (kits.codes?.indexOf(kits[b].label) ?? 0),
+        )
+        .map((key) => (
+          <span
+            key={key}
+            data-kit={key}
+            style={{ "--swatch": kits[key].color } as CSSProperties}
+          >
+            {kits[key].label}
+          </span>
+        ))}
+      <span data-kit="unknown">Other / unsure</span>
     </div>
   );
 }
 
-function PitchMap({ frame, selected, pick }: Selection) {
+function PitchMap({ frame, selected, pick, kits }: Selection) {
   const mapped = frame?.calibrated ? frame.players.filter((p) => p.pitch) : [];
   return (
     <>
@@ -196,6 +248,8 @@ function PitchMap({ frame, selected, pick }: Selection) {
               key={p.id}
               data-track={p.id}
               data-kit={p.team ?? "unknown"}
+              style={{ color: marker(p, kits) }}
+              data-other={!!p.color}
               onClick={() => pick(p.id)}
               transform={`translate(${p.pitch!.join(" ")})`}
               fill="currentColor"
@@ -206,7 +260,7 @@ function PitchMap({ frame, selected, pick }: Selection) {
               {selected?.id === p.id && (
                 <circle r="3.3" fill="none" stroke="white" />
               )}
-              {p.team === "A" ? (
+              {!p.color && p.team === "A" ? (
                 <circle r="2" />
               ) : (
                 <rect
@@ -215,7 +269,7 @@ function PitchMap({ frame, selected, pick }: Selection) {
                   width="3.6"
                   height="3.6"
                   rx=".52"
-                  transform={p.team ? undefined : "rotate(45)"}
+                  transform={p.team && !p.color ? undefined : "rotate(45)"}
                 />
               )}
             </g>
@@ -231,13 +285,19 @@ function PitchMap({ frame, selected, pick }: Selection) {
           </strong>
         )}
       </div>
-      <KitLegend />
+      <KitLegend kits={kits} />
       <p>
         {frame && !frame.calibrated
           ? "Mapping needs a wide view of both touchlines, the halfway line and both penalty areas. You can still review tracks on the video."
           : "The map follows the camera. Ball height is unknown."}{" "}
-        Colours represent kit groups across this clip. Uncertain readings appear
-        in white.
+        {kits.source === "Scoreboard"
+          ? "Team labels match the scoreboard and shirt colours."
+          : kits.source === "Lineups"
+            ? "Team labels use lineup colours."
+            : kits.source === "Synthetic"
+              ? "Fictional team colours."
+              : "Kit groups are unassigned."}{" "}
+        Diamonds show other shirts or uncertain readings.
       </p>
     </>
   );
@@ -335,11 +395,19 @@ function ShirtEditor({
 
 export function VisionReview(
   props: Selection & {
+    observed: Frame | null;
     frames: Frame[];
     setReviews: (reviews: Review[]) => void;
   },
 ) {
-  const { frames, frame, selected, pick, reviews, setReviews } = props;
+  const {
+    frames,
+    observed: frame,
+    selected,
+    pick,
+    reviews,
+    setReviews,
+  } = props;
   const current =
     selected && frame && frame.ms >= selected.start && frame.ms <= selected.end
       ? frame.players.find((p) => p.id === selected.id)
@@ -369,7 +437,7 @@ export function VisionReview(
             const shirt = confirmed(reviews, p.id, frame.ms);
             return (
               <option key={p.id} value={p.id}>
-                Track {p.id} · {kit(p)}
+                Track {p.id} · {kit(p, props.kits)}
                 {shirt != null ? " · #" + shirt : ""}
               </option>
             );

@@ -29,6 +29,8 @@ def observe(bgr, boxes, mask, kits, matrix):
     height, width = mask.shape
     players, colours, reliable = [], [], []
     pitch_hue = kits.pitch_hue(bgr, mask)
+    field = bgr[::12, ::12][mask[::12, ::12] > 0]
+    pitch_value = int(np.median(field.max(axis=1))) if field.size else 255
     for x, y, w, h, score in boxes:
         u, v = x + w // 2, y + h - 1
         if not (
@@ -40,7 +42,8 @@ def observe(bgr, boxes, mask, kits, matrix):
         ):
             continue
         torso = bgr[y + h // 5 : y + 3 * h // 5, x + w // 5 : x + w - w // 5]
-        colour, clear = kits.sample(torso, pitch_hue)
+        # Sample the upper shirt, avoiding shorts in the wider digit crop.
+        colour, clear = kits.sample(torso[: h // 2 - h // 5], pitch_hue, pitch_value)
         colours.append(colour)
         reliable.append(clear)
         players.append(
@@ -57,7 +60,7 @@ def observe(bgr, boxes, mask, kits, matrix):
     teams = kits.classify(colours, reliable)
     for p, team, clear in zip(players, teams, reliable, strict=True):
         p["team"] = team if clear else None
-    return players, teams
+    return players, teams, [c if ok else None for c, ok in zip(colours, reliable, strict=True)]
 
 
 def ball_observation(boxes, mask, last, ms):
@@ -122,6 +125,7 @@ class Scene:
     def reset(self):
         self.tracks.last.clear()
         self.kits.support.clear()
+        self.kits.alternates.clear()
         self.mapper = PitchMapper()
         self.ball = None
         self.players = []
@@ -149,13 +153,14 @@ class Scene:
                 self.reset()
             else:
                 matrix = self.mapper.update(image)
-                players, candidates = observe(image, boxes, field, self.kits, matrix)
+                players, candidates, samples = observe(image, boxes, field, self.kits, matrix)
                 if changed_view(self.players, players, self.matrix, matrix, field.shape):
                     self.reset()
                     cut = True
                 self.players, self.matrix = players, matrix
                 self.tracks.update(players, ms)
                 self.kits.confirm(players, candidates, ms)
+                self.kits.confirm_colours(players, samples)
                 ball = ball_observation(balls, field, self.ball, ms)
                 if ball:
                     self.ball = (ms, ball["x"], ball["y"])
@@ -204,12 +209,21 @@ def analyze(job: Path, demo: bool):
             progress=100,
             width=int(video.get(cv.CAP_PROP_FRAME_WIDTH)),
             height=int(video.get(cv.CAP_PROP_FRAME_HEIGHT)),
+            palette=scene.kits.palette(),
             frames=frames,
             time_base=ledger["time_base"],
             method="OpenCV · synthetic" if demo else "YOLOX + OpenCV",
         )
     finally:
         video.release()
+    result["scoreboard"] = None
+    if not demo:
+        try:
+            from api.scoreboard import read_scoreboard
+        except ImportError:
+            pass  # Optional Pillow dependency missing. Preserve the measured observations.
+        else:
+            result["scoreboard"] = read_scoreboard(job / "preview.mp4")
     (job / "vision.json").write_text(json.dumps(result, separators=(",", ":"), allow_nan=False))
 
 

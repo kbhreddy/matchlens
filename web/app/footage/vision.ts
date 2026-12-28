@@ -4,6 +4,7 @@ export type Detection = {
   y: number;
   w: number;
   h: number;
+  color?: string;
   team: "A" | "B" | null;
   score: number;
   shirt: number | null;
@@ -27,6 +28,8 @@ export type Analysis =
   | {
       state: "ready";
       method: string;
+      palette?: Partial<Record<"A" | "B", string>>;
+      scoreboard?: Record<string, string> | null;
       time_base: string;
       width: number;
       height: number;

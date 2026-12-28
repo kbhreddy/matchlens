@@ -1,7 +1,8 @@
-"""Only fixture identity crosses this boundary. No media, tracking or event data."""
+"""Only fixture metadata crosses this boundary. No media, tracking or event data."""
 
 import json
 import os
+import re
 import sqlite3
 from contextlib import closing
 from datetime import date, datetime
@@ -97,8 +98,35 @@ def upload_fixtures(path):
     return sorted(items, key=lambda item: item["date"], reverse=True)
 
 
+def _shirts(conn, key, fixture_id, teams):
+    """Optional lineup colours, joined by team IDs even if the response order differs."""
+    try:
+        ids = {side: teams[side]["id"] for side in ("home", "away")}
+        if any(type(i) is not int or i < 1 for i in ids.values()) or len(set(ids.values())) != 2:
+            return None
+        conn.request("GET", f"/fixtures/lineups?fixture={fixture_id}",
+                     headers={"x-apisports-key": key})
+        response = conn.getresponse()
+        if response.status != 200:
+            return None
+        payload = json.loads(response.read(2_000_001))
+        if payload.get("errors") or len(payload["response"]) != 2:
+            return None
+        colours = {}
+        for row in payload["response"]:
+            team = row["team"]
+            value = team["colors"]["player"]["primary"]
+            if type(team["id"]) is not int or not re.fullmatch("[0-9a-fA-F]{6}", value):
+                return None
+            colours[team["id"]] = "#" + value.lower()
+        return {side: colours[i] for side, i in ids.items()}
+    except (OSError, HTTPException, KeyError, TypeError, ValueError,
+            AttributeError, RecursionError):
+        return None
+
+
 def lookup(fixture_id: int):
-    """A single explicit, server-side request. Never follow redirects with credentials."""
+    """Explicit server-side fixture and kit lookup. Never follow redirects with credentials."""
     key = os.environ.get("API_FOOTBALL_KEY", "").strip()
     if not key:
         raise FixtureError("API-Football is not configured. Choose a local fixture.")
@@ -120,9 +148,13 @@ def lookup(fixture_id: int):
                 or fixture["status"]["short"] != "FT"):
             raise ValueError
         year = league["season"]
-        return _fixture(f"football-{fixture_id}", name, f"{year}/{year + 1}",
+        result = _fixture(f"football-{fixture_id}", name, f"{year}/{year + 1}",
                         item["teams"]["home"]["name"], item["teams"]["away"]["name"],
                         datetime.fromisoformat(fixture["date"]).date(), "API-Football")
+        shirts = _shirts(conn, key, fixture_id, item["teams"])
+        if shirts:
+            result["shirts"] = shirts
+        return result
     except (OSError, HTTPException):
         raise FixtureError("API-Football is unavailable. Try a local fixture.") from None
     except (TypeError, KeyError, ValueError, AttributeError, OverflowError, RecursionError):

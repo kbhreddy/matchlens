@@ -1,16 +1,51 @@
 # MatchLens V2.5 development handoff
 
-## Stopping point · 6B.1 complete
+## 6B.1 overlay refinement · development checkpoint
 
-The last implementation commit is `d3783d6` on `codex/v2.5-tactical-studio`.
-The owner approved syncing this branch to GitHub. The V2 release and
-`main` stay unchanged. Private recordings, labels and screenshots stay local.
-The local preview expires after an hour. For a fresh review, upload the
-permitted clip again and choose **Upload and analyze**.
+Base `bb3586d` on `codex/v2.5-tactical-studio`. Keep the private reference
+and all broadcast captures local. See [the standard and synthetic proof](docs/VISUAL-STANDARD.md).
+Both leads must check the private benchmark before UI work. The web preview
+expires after an hour. Upload the permitted clip again to reprocess it.
 
-No new batch is approved. The proposed 6B.2 work covers small-ball detection,
-partial-pitch calibration and player association. See [ROADMAP.md](ROADMAP.md)
-for the validation plan.
+- Time-weighted display smoothing preserves raw observations. Brief merged
+  boxes require matching boundaries. A dashed estimate needs supporting
+  observations on both sides, never enters the map and cannot be selected.
+- The local scoreboard reader recognized both team codes on the broadcast.
+  The UI checks the selected fixture and both kit colours before labelling
+  teams. Optional lineup colours were tested with mocked provider replies.
+  Distinct shirts use diamonds. A colour alone cannot identify a keeper.
+- Two specialists and an independent reviewer checked the changes. Fixed
+  false text matches, alternate shirt handling, voting across contradictory
+  evidence, overlapping guides and badges, and a keeper merge regression.
+- Across 1,820 frames, the same 25,151 person boxes, scores, timings, cuts,
+  gaps and missing ball and pitch observations were preserved. Mean centre
+  deviation on 23,505 triples fell from 1.52 to 0.31 px. Changes in visible
+  colour over 24,220 adjacent same-ID pairs fell from 518 to 299 including
+  unknown transitions. Direct changes between known colours fell from 12
+  to zero. These compare raw and display data on the same clip. IDs can
+  still change or attach to the wrong person. Four labelled frames yielded
+  46 correct outfield colours, one unknown and one other swatch among 48
+  matched outfield detections. Two matched keepers had distinct colours.
+- Browser recording sampled 1,419 distinct display timestamps at 1×. No
+  stale markers or disagreement with the selected display samples. Median
+  absolute media clock difference was 14 ms and p95 was 31 ms. This does
+  not establish zero frame loss. Checked rendered samples throughout the
+  clip and recorded problem windows. The synthetic demo plus two transformed
+  clips exercised pan, lighting, partial occlusion and perspective.
+- 329 Python and 81 web tests, Ruff, Pyright, TypeScript, production build
+  and five release fixtures passed. Chrome and Playwright WebKit covered
+  upload, playback, layout, fullscreen, cuts and seeks. A WebKit timeout
+  after fullscreen exit at 00:05 did not recur in six focused repetitions
+  or the subsequent full runs. Monitor it. Both Bundesliga halves passed.
+  Native Safari, physical phones and live provider credentials remain untested.
+
+**Open issues.** Single-frame spikes at 16.758 and 21.958 s and a short
+merge at 22.225–22.350 s improved. Overlapping bodies and lost observations
+still affect 22.092 and 24.625 s. Check the official near advertising
+boards around 37.692–39.408 s for false team labels. Ball detection and
+partial-view pitch calibration still failed on the broadcast. Do not claim
+continuous tracking, full-match or URL support. The next proposed batch is
+6B.2, pending approval. Use independently permitted clips with fresh labels.
 
 ## Batch 6B.1 follow-up · Fullscreen and kit colours
 

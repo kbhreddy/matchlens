@@ -752,14 +752,34 @@ body:has(.vision-player.is-expanded) {
   border-radius: 50%;
   margin-right: 7px;
 }
-.footage [data-kit="A"] {
-  color: #60f4ff;
-}
-.footage [data-kit="B"] {
-  color: #ff9b86;
-}
-.footage [data-kit="unknown"] {
+.vision-overlay [data-kit],
+.vision-map [data-kit] {
   color: #eff5ff;
+}
+.vision-legend span::before {
+  background: var(--swatch, #eff5ff);
+  box-shadow: 0 0 0 1px #dcf6ff8a;
+}
+.vision-legend span {
+  color: #edfaff;
+  white-space: nowrap;
+}
+.vision-codes {
+  display: flex;
+  gap: 6px;
+}
+.vision-codes span {
+  font-size: 12px;
+  letter-spacing: 0.07em;
+  font-weight: 650;
+  color: var(--mint);
+  border: var(--edge);
+  background: #1a3e4e85;
+  border-radius: 8px;
+  padding: 6px 9px;
+}
+.vision-offset {
+  margin-left: auto;
 }
 .vision-legend span[data-kit="B"]::before {
   border-radius: 2px;
@@ -885,6 +905,18 @@ body:has(.vision-player.is-expanded) {
   }
   .vision-legend {
     font-size: 12px;
-    column-gap: 14px;
+    column-gap: 10px;
+  }
+}
+
+.vision-team-symbol {
+  display: none;
+}
+@container (max-width:710px) {
+  .vision-team-label {
+    display: none;
+  }
+  .vision-team-symbol {
+    display: inline;
   }
 }

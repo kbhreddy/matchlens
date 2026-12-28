@@ -48,7 +48,7 @@ Remaining checks before release should profile desktop clip
 loading and playback (including the event panel and dense timelines), check
 controls and layouts, verify Safari, prepare the demo and release
 documentation, and recheck V2 compatibility and data exclusions. Windows and
-Linux Studio remain unverified. Hosted CI awaits an approved push. Public
+Linux Studio remain unverified. Check hosted CI on the development branch. Public
 release needs separate approval.
 
 The [CI workflow](.github/workflows/tests.yml) runs standard-library, graphics, web
@@ -72,6 +72,13 @@ belong to Barça Intelligence.
   or set pieces from movement alone.
 
 ## Footage to tactical video
+
+Use the [persistent visual benchmark](docs/VISUAL-STANDARD.md) before UI
+work and verification. The 6B.1 refinement separates stabilized display
+boxes from raw samples. Test across independently permitted broadcasts
+with different kit combinations, score graphics, occlusions, camera angles,
+lighting and lengths. Record errors by timestamp through the whole clip.
+Do not infer production readiness from one recording or the fictional demo.
 
 The next benchmark needs **one permitted continuous 60-second broadcast clip** from a
 verified [eligible league](PROJECT_PLAN.md#permanent-competition-scope).
@@ -104,6 +111,12 @@ calibration loss with synthetic cases or separately permitted footage.
 Verify that unsupported intervals suppress graphics and accumulation,
 then check recovery after reacquiring the pitch and players. Report
 untested cases separately from observed results.
+
+The longer-term goal is an authorized local upload or supported link,
+including eligible YouTube highlights, through to a synchronized Studio.
+For full matches, verify bounded memory, recovery after interruption,
+camera cuts and track continuity across overlapping chunks on a single
+90-minute clock. The current importer accepts short local footage only.
 
 ## Future experiments
 

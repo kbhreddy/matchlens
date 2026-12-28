@@ -154,6 +154,61 @@ class Kits:
     def __init__(self):
         self.centres = None
         self.support = {}
+        self.alternates = {}
+        self.swatches = []
+
+    @staticmethod
+    def _hex(bgr):
+        return "#" + "".join(f"{round(float(v)):02x}" for v in bgr[::-1])
+
+    def palette(self):
+        if self.centres is None:
+            return {}
+        return {key: self._hex(c) for key, c in zip("AB", self.centres, strict=True)}
+
+    def confirm_colours(self, players, samples):
+        """A third shirt colour is evidence of appearance only, never a team or role."""
+        if self.centres is None:
+            return
+        current = {}
+        for player, colour in zip(players, samples, strict=True):
+            if colour is None:
+                continue
+            track = player["id"]
+            history, locked = self.alternates.get(track, ([], None))
+            nearest = self.centres[np.argmin(np.linalg.norm(self.centres - colour, axis=1))]
+            # A brighter, more saturated strip may share a team's hue. Require
+            # more consecutive readings before overriding its display colour.
+            similar = player["team"] or np.linalg.norm(nearest - colour) < 88
+            if locked is not None and np.linalg.norm(locked - colour) < 55 and (
+                not similar or colour.max() > nearest.max() + 18
+            ):
+                current[track] = (history, locked)
+                player["color"] = self._hex(locked)
+                continue
+            if locked is not None:
+                history = []
+            if similar:
+                if colour.max() < nearest.max() + 32 or np.ptp(colour) < np.ptp(nearest) + 18:
+                    continue
+            pale = np.ptp(colour) < 70 and colour.max() > 68
+            if pale and (np.ptp(colour) > 25 or np.linalg.norm(nearest - colour) < 98):
+                continue
+            if any(np.linalg.norm(c - colour) > 55 for c in history):
+                history = []
+            history = [*history[-7:], colour]
+            current[track] = (history, None)
+            if len(history) < (8 if pale else 5 if similar else 3):
+                continue
+            # Reuse a measured swatch across shots, but recheck every new track.
+            median = np.median(history, axis=0)
+            swatch = next((s for s in self.swatches if np.linalg.norm(s - median) < 55), None)
+            if swatch is None:
+                swatch = median
+                self.swatches.append(swatch)
+            player["color"] = self._hex(swatch)
+            current[track] = (history, swatch)
+        self.alternates = current
 
     @staticmethod
     def pitch_hue(bgr, mask):
@@ -164,7 +219,7 @@ class Kits:
         return int(np.median(field)) if field.size else None
 
     @staticmethod
-    def sample(torso, pitch_hue):
+    def sample(torso, pitch_hue, pitch_value=255):
         # Narrow or moving figures can have more grass than shirt in the box.
         if not torso.size:
             return None, False
@@ -173,7 +228,8 @@ class Kits:
         low, high = (30, 95) if pitch_hue is None else (
             max(30, pitch_hue - 14), min(95, pitch_hue + 14)
         )
-        grass = cv.inRange(hsv, (low, 42, 32), (high, 255, 255))
+        # A bright shirt can share the hue of an olive pitch.
+        grass = cv.inRange(hsv, (low, 42, 32), (high, 255, min(255, pitch_value + 65)))
         pixels = torso[grass == 0]
         if len(pixels) < max(6, grass.size * 0.08):
             return None, False

@@ -49,12 +49,74 @@ class Observations(unittest.TestCase):
             [None, "A", "B"],
         )
 
+    def test_alternate_shirt_needs_continuous_evidence_and_never_assigns_a_role(self):
+        detector = Mock()
+        scene = Scene(detector)
+        blue, red = [190, 140, 120], [70, 85, 160]
+        orange, yellow = [18, 114, 239], [40, 220, 225]
+
+        def frame(ms, colour, gap=False):
+            image = np.full((180, 440, 3), [30, 120, 40], np.uint8)
+            boxes = []
+            for i, sample in enumerate([blue, red] * 3 + [yellow, colour]):
+                x = 20 + 50 * i
+                boxes.append((x, 50, 20, 40, 0.9))
+                if sample:
+                    image[58:70, x + 4:x + 16] = sample
+            detector.detect.return_value = boxes, []
+            return scene.frame(image, ms, ms, gap)["players"]
+
+        first = frame(0, orange)
+        self.assertNotIn("color", first[-1])
+        frame(50, [15, 111, 236])
+        players = frame(100, [20, 116, 241])
+        self.assertEqual([p.get("color") for p in players], [None] * 6 + ["#e1dc28", "#ef7212"])
+        self.assertEqual([p["team"] for p in players], ["A", "B"] * 3 + [None, None])
+        self.assertEqual(scene.kits.palette(), {"A": "#788cbe", "B": "#a05546"})
+        self.assertEqual(frame(150, [15, 110, 230])[-1]["color"], "#ef7212")
+        self.assertNotIn("color", frame(200, None)[-1])
+        self.assertNotIn("color", frame(250, orange)[-1])
+        self.assertNotIn("color", frame(300, orange, gap=True)[-1])
+        self.assertNotIn("color", frame(350, orange)[-1])
+
     def test_tiny_detection_keeps_its_box_without_a_shirt_reading(self):
         detector = Mock()
         detector.detect.return_value = [(5, 10, 1, 1, 0.8)], []
         image = np.full((64, 100, 3), [30, 120, 40], np.uint8)
         player = Scene(detector).frame(image, 0, 0, False)["players"][0]
         self.assertEqual([player[k] for k in ("x", "y", "w", "h", "team")], [5, 10, 1, 1, None])
+
+    def test_achromatic_alt_requires_sustained_distinct_readings(self):
+        kits = Kits()
+        kits.classify([[190, 140, 120], [70, 85, 160]] * 3)
+        for i in range(8):
+            player = {"team": None, "id": 3}
+            kits.confirm_colours([player], [np.array([235., 233., 235.])])
+            if i < 7:
+                self.assertNotIn("color", player)
+        self.assertEqual(player.get("color"), "#ebe9eb")
+
+    def test_dark_and_bright_kits_survive_olive_pitch_and_similar_group_hue(self):
+        detector = Mock()
+        scene = Scene(detector)
+        image = np.full((180, 500, 3), [10, 120, 95], np.uint8)
+        colours = [[190, 140, 120], [70, 85, 160]] * 3
+        colours.extend([[80, 115, 220], [47, 44, 42], [85, 223, 214]])
+        boxes = []
+        for i, colour in enumerate(colours):
+            x = 20 + 50 * i
+            boxes.append((x, 50, 20, 40, 0.9))
+            image[58:70, x + 4:x + 16] = colour
+        detector.detect.return_value = boxes, []
+        for ms in range(0, 300, 50):
+            scene.frame(image, ms, ms, False)
+        players = scene.frame(image, 300, 300, False)["players"]
+        self.assertEqual([p.get("color") for p in players[-3:]], ["#dc7350", "#2a2c2f", "#d6df55"])
+        self.assertEqual([p["team"] for p in players[-3:]], ["B", None, None])
+        image[58:70, 324:336] = [78, 106, 189]
+        self.assertEqual(scene.frame(image, 350, 350, False)["players"][-3]["color"], "#dc7350")
+        image[58:70, 324:336] = [70, 85, 160]
+        self.assertNotIn("color", scene.frame(image, 400, 400, False)["players"][-3])
 
     def test_clip_palette_survives_cuts_and_excludes_grass_and_officials(self):
         detector = Mock()
@@ -236,6 +298,8 @@ class Observations(unittest.TestCase):
             video.return_value.get.side_effect = [(p - pts[0]) / 60 for p in pts] + [400, 180]
             analyze(root, True)
         result = json.loads((root / "vision.json").read_text())
+        self.assertEqual(result.get("palette"), {})
+        self.assertIsNone(result["scoreboard"])
         self.assertEqual(result["frames"][0]["ms"], 0)
         self.assertEqual(result["frames"][-1]["ms"], 501)
         self.assertEqual(result["frames"][-1]["pts"], pts[-1])

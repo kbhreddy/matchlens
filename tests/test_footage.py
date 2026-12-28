@@ -80,6 +80,30 @@ class FootageCase(unittest.TestCase):
                 fixtures.lookup(42)
             self.assertEqual(conn.request.call_count, 2)
 
+    def test_match_kit_lookup_uses_team_ids_and_omits_unverified_colours(self):
+        data = provider_payload()
+        teams = data["response"][0]["teams"]
+        teams["home"]["id"], teams["away"]["id"] = 12, 17
+        def row(team, color):
+            return {"team": {"id": team, "colors": {"player": {"primary": color}}}}
+        with patch.dict(os.environ, API_FOOTBALL_KEY="synthetic-only"), \
+             patch("api.fixtures.HTTPSConnection") as factory:
+            conn = factory.return_value
+            response = conn.getresponse.return_value
+            response.status = 200
+            for rows, expected in [
+                ([row(17, "ad023b"), row(12, "8090ff")], {"home":"#8090ff", "away":"#ad023b"}),
+                ([row(17, "ad023b"), row(13, "8090ff")], None),
+                ([row(17, "ad023b"), row(12, "private")], None),
+                ([], None),
+            ]:
+                response.read.side_effect = [json.dumps(obj).encode()
+                                             for obj in (data, {"response": rows})]
+                result = fixtures.lookup(42)
+                self.assertEqual(result.get("shirts"), expected)
+                conn.request.assert_called_with("GET", "/fixtures/lineups?fixture=42",
+                                                headers={"x-apisports-key": "synthetic-only"})
+
     def test_provider_rejects_cups_wrong_season_or_wrong_fixture(self):
         with patch.dict(os.environ, API_FOOTBALL_KEY="synthetic-only"), \
              patch("api.fixtures.HTTPSConnection") as factory:

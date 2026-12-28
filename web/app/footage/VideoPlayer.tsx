@@ -15,6 +15,7 @@ import {
   RotateCw,
 } from "lucide-react";
 
+import type { Kits } from "./kits";
 import { KitLegend } from "./VisionReview";
 
 type Props = {
@@ -26,6 +27,7 @@ type Props = {
   duration: number;
   overlay: ReactNode;
   analyzed: boolean;
+  kits: Kits;
   onError: () => void;
 };
 
@@ -46,6 +48,7 @@ export function VideoPlayer({
   duration,
   overlay,
   analyzed,
+  kits,
   onError,
 }: Props) {
   const wrapper = useRef<HTMLDivElement>(null);
@@ -226,7 +229,7 @@ export function VideoPlayer({
           <span className="vision-clock">
             <strong>{clock(elapsed)}</strong> / {clock(duration)}
           </span>
-          {expanded && analyzed && show && <KitLegend />}
+          {expanded && analyzed && show && <KitLegend kits={kits} />}
           <select
             aria-label="Playback speed"
             value={speed}

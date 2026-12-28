@@ -6,6 +6,24 @@ V2.5-MASTER-PROMPT.md when available. For a new batch read that brief first,
 then HANDOFF.md, ROADMAP.md, PROJECT_PLAN.md and README.md. On resumption
 check the saved commit against git status, git log and the actual diff.
 
+## Permanent visual benchmark
+
+Before building, modifying **or testing** any UI or overlay feature, every
+lead and UI specialist must inspect the actual private recording at
+`data/local/reference/matchlens-ux.mov`. On the development Mac, run
+`.venv/bin/python data/local/reference/check.py` to verify the saved copy and
+extract fresh samples. View those frames and inspect motion directly in the
+recording at the relevant timestamps. Static notes alone cannot verify motion.
+If missing on a new checkout, obtain the owner’s private copy. Continue
+independent work and flag unverified comparisons. This cup recording is a
+design reference only. Never use it as match input, training data or proof
+for publication. Do not upload it to a tool or check it into Git.
+
+Follow [the review procedure](docs/VISUAL-STANDARD.md) throughout a batch.
+Use independent clips, inspect the complete rendered timeline and the first-run
+flow, note problem timestamps and change the approach after a failed fix.
+Report limitations even when automated checks pass.
+
 ## One lead at a time
 
 - The active assistant owns integration, checkpoint writes and commits.
@@ -43,18 +61,21 @@ Run focused tests then the full suite once integrated. Use Superpowers
 requesting-code-review with a different model, the base commit and scoped
 diff. Fix material findings, retest and record remaining limitations in
 HANDOFF.md. Inspect staged paths, privacy and Git identity before local
-commit. Open and verify the result on the development Mac. No public push,
-deployment, external review uploads or release without explicit approval.
+commit. Open and verify the result on the development Mac. The owner requests a
+reviewed GitHub update on the current development branch after each completed
+batch. Use a clean commit and versioned notes with safe synthetic media.
+No merge, deployment, external review uploads or release without separate approval.
 
 At each completed milestone and end-of-day stop, update HANDOFF.md with
 verified progress, open issues and the next approved scope. Commit reviewed
 changes locally, refresh Handshake with the final commit and report any
-GitHub sync pending. Before an approved push, check the remote and review
+GitHub sync pending. Before every push, check the remote and review
 the entire outgoing range for private data, secrets and author identities.
 
 For each web milestone, capture representative desktop and phone screenshots
 in ignored reports/, inspect them and include them in the completion reply.
-Open the finished preview on the Mac and verify the URL. Keep the interview
-guide current with engineering decisions, limitations and evidence. At
+Open the finished preview on the Mac and verify the URL. Keep the private
+interview guide in ignored `data/local/learning/` current with engineering
+decisions, limitations and evidence. Keep it out of Git. At
 project completion reserve a guided walkthrough and mock interview with
 the owner, including questions about their own contributions and AI use.

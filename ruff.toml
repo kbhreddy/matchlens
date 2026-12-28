@@ -9,6 +9,7 @@ include = [
     "tests/test_footage.py",
     "tests/test_video_worker.py",
     "tests/test_vision.py",
+    "tests/test_scoreboard.py",
     "tests/vision_metrics.py",
     "tests/score_broadcast.py",
     "tests/test_broadcast_score.py",

@@ -15,6 +15,9 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { guides } from "./guides";
+import { stabilize } from "./stabilize";
+import { legend, steadyKits, type FixtureKits } from "./kits";
 import { VideoPlayer } from "./VideoPlayer";
 import { Overlay, VisionReview } from "./VisionReview";
 import { fileIssue, previewEnd, uploadQuery, validStart } from "./upload";
@@ -30,12 +33,10 @@ import {
 } from "./vision";
 import "./footage.css";
 
-type Fixture = {
+type Fixture = FixtureKits & {
   key: string;
   league: string;
   season: string;
-  home: string;
-  away: string;
   date: string;
   source: string;
 };
@@ -482,7 +483,10 @@ function Importer({ open }: { open: (job: Job) => void }) {
           {catalogue.provider ? (
             <details>
               <summary>Find a match via API-Football</summary>
-              <p>Only the fixture ID is sent to API-Football.</p>
+              <p>
+                Look up the match and available kit colours. Only the fixture ID
+                is sent to API-Football.
+              </p>
               <div className="clip-row">
                 <input
                   id="provider-id"
@@ -707,6 +711,15 @@ function Player({ job, report }: { job: Job; report: Report }) {
     if (ready && video.current)
       return watchPresentation(video.current, setMs, ready.frames);
   }, [ready]);
+  const display = useMemo(
+    () => (ready ? steadyKits(stabilize(ready.frames)) : []),
+    [ready],
+  );
+  const estimates = useMemo(() => guides(ready?.frames ?? []), [ready]);
+  const kits = useMemo(
+    () => legend(job.fixture, ready?.palette, ready?.scoreboard, job.synthetic),
+    [job.fixture, job.synthetic, ready],
+  );
   const { frame, index } = sampleAt(ready?.frames ?? [], ms);
   function pick(id: number | null) {
     video.current?.pause();
@@ -715,7 +728,8 @@ function Player({ job, report }: { job: Job; report: Report }) {
     );
   }
   const selection = {
-    frame,
+    kits,
+    frame: display[index] ?? null,
     pick,
     reviews,
     selected:
@@ -733,6 +747,13 @@ function Player({ job, report }: { job: Job; report: Report }) {
       <section className="glass clip-player">
         <div className="vision-heading">
           <Match fixture={job.fixture} synthetic={job.synthetic} />
+          {kits.codes && (
+            <div className="vision-codes" aria-label="Scoreboard readings">
+              {kits.codes.map((code) => (
+                <span key={code}>{code}</span>
+              ))}
+            </div>
+          )}
           <span className="vision-offset">
             Clip starts at {clock(job.start)}
           </span>
@@ -768,6 +789,7 @@ function Player({ job, report }: { job: Job; report: Report }) {
           height={report.height}
           duration={report.duration_ms / 1000}
           label={job.synthetic ? "Synthetic demo preview" : "Broadcast preview"}
+          kits={kits}
           analyzed={!!ready}
           onError={() => setFailed(true)}
           overlay={
@@ -775,6 +797,7 @@ function Player({ job, report }: { job: Job; report: Report }) {
             !failed && (
               <Overlay
                 {...selection}
+                estimates={estimates[index]}
                 width={ready.width}
                 height={ready.height}
               />
@@ -820,7 +843,8 @@ function Player({ job, report }: { job: Job; report: Report }) {
               {ready.method} · Each count shows frames with at least one
               observation.{" "}
               {job.synthetic ? "" : "Detections may include officials. "}
-              Press F for fullscreen.
+              Dashed boxes mark brief estimates. Focus the player and press F
+              for fullscreen.
             </p>
           </>
         ) : (
@@ -833,6 +857,7 @@ function Player({ job, report }: { job: Job; report: Report }) {
       {ready && (
         <VisionReview
           {...selection}
+          observed={frame}
           selected={selected}
           frames={ready.frames}
           setReviews={setReviews}

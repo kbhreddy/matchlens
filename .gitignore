@@ -16,6 +16,9 @@ data/raw/
 # Locally generated match reports
 reports/
 
+# Personal interview preparation stays local
+docs/INTERVIEW.md
+
 # Local distribution archives and root-level CLI exports
 dist/
 /*.json

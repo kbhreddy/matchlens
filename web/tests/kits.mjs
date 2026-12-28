@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { legend, marker } from "../app/footage/kits.ts";
+const fixture = { home: "Manchester United", away: "Nottingham Forest" };
+const palette = { A: "#83bbef", B: "#c23238" };
+const tiles = { MUN: "#bb1424", NFO: "#8cb8d8" };
+test("team labels require a unique shirt match and verified fixture", () => {
+  const kits = legend(fixture, palette, tiles);
+  assert.equal(kits.A.label, "NFO");
+  assert.equal(kits.B.label, "MUN");
+  assert.equal(marker({ team: "B", color: "#ef8812" }, kits), "#ef8812");
+  assert.equal(marker({ team: "A" }, kits), palette.A);
+  assert.equal(
+    legend(fixture, palette, { XYZ: tiles.MUN, NFO: tiles.NFO }).A.label,
+    "Kit A",
+  );
+  assert.equal(
+    legend(fixture, palette, { MUN: "#cc2222", NFO: "#bb3333" }).B.label,
+    "Kit B",
+  );
+  assert.equal(legend(fixture, {}, tiles).A.color, undefined);
+  assert.equal(marker({ team: null }, kits), undefined);
+});
+test("away kits, conflicts and ambiguous team initials fall back safely", () => {
+  const club = { ...fixture, shirts: { home: palette.B, away: palette.A } };
+  assert.equal(legend(club, palette).A.label, "Away");
+  assert.equal(
+    legend(club, palette, { MUN: palette.A, NFO: palette.B }).A.label,
+    "Kit A",
+  );
+  assert.equal(
+    legend({ home: "Rose City", away: "Rose Town" }, palette, {
+      ROS: "#cc1122",
+      RSC: "#2277ee",
+    }).B.label,
+    "Kit B",
+  );
+  assert.equal(
+    legend(fixture, { A: palette.B, B: palette.A }, tiles).A.label,
+    "MUN",
+  );
+  assert.equal(
+    legend(fixture, palette, { HUN: tiles.MUN, NFO: tiles.NFO }).A.label,
+    "Kit A",
+  );
+});
+
+test("weak reads stay stable between agreeing swatches but cuts, opposing evidence and gaps reset", async () => {
+  const { steadyKits } = await import("../app/footage/kits.ts");
+  const make = (team, i) => ({
+    ms: i * 30,
+    players: [{ id: 1, team, x: 10, y: 12, h: 40, w: 20 }],
+  });
+  const raw = ["B", "B", null, "B", "B"].map(make);
+  assert.equal(steadyKits(raw)[2].players[0].team, "B");
+  assert.equal(raw[2].players[0].team, null);
+  for (const edge of [
+    { cut: true },
+    { gap: true },
+    { players: [] },
+    make("A", 3),
+  ]) {
+    const mixed = raw.map((f, i) => (i === 3 ? { ...f, ...edge } : f));
+    assert.equal(steadyKits(mixed)[2].players[0].team, null);
+  }
+});
+test("badges remain readable for both ends of the luminance scale", async () => {
+  const { ink } = await import("../app/footage/kits.ts");
+  assert.equal(ink("#150812"), "#fff");
+  assert.equal(ink("#fffbfe"), "#000");
+});
+test("dominant alternative stays distinct on a continuous shirt track", async () => {
+  const { steadyKits } = await import("../app/footage/kits.ts");
+  const frames = Array.from({ length: 14 }, (_, i) => ({
+    ms: i * 30,
+    players: [
+      {
+        id: 3,
+        team: "B",
+        x: 10,
+        y: 12,
+        h: 40,
+        w: 20,
+        color: i > 3 ? "#df7430" : undefined,
+      },
+    ],
+  }));
+  const stable = steadyKits(frames);
+  assert.ok(stable.every((f) => f.players[0].color === "#df7430"));
+  assert.equal(frames[0].players[0].color, undefined);
+  frames[4].cut = true;
+  assert.equal(steadyKits(frames)[0].players[0].color, undefined);
+});
+test("a clear score tile can restore a washed-out shirt without changing the colour family", () => {
+  const kits = legend(
+    fixture,
+    { A: "#7d94be", B: "#9d584b" },
+    { MUN: "#a5323f", NFO: "#687b9d" },
+  );
+  assert.equal(kits.B.color, "#a5323f");
+  assert.equal(kits.A.color, "#7d94be");
+});
+test("inferred swatches do not vote or cross contradictory evidence", async () => {
+  const { steadyKits } = await import("../app/footage/kits.ts");
+  const row = (s, i) => ({
+    ms: i * 30,
+    players: [
+      {
+        id: 3,
+        x: 20,
+        y: 22,
+        h: 40,
+        w: 20,
+        team: s === "o" ? "B" : s,
+        color: s === "o" ? "#ec9702" : undefined,
+      },
+    ],
+  });
+  assert.equal(
+    steadyKits(["B", "B", "o", "B", "o", "B", "o"].map(row))[0].players[0]
+      .color,
+    undefined,
+  );
+  assert.equal(
+    steadyKits(["o", "o", "o", "o", "o", null, "A"].map(row))[6].players[0]
+      .color,
+    undefined,
+  );
+});
+test("let a shirt stay visible when another player's badge would cover it", async () => {
+  const { badgeOpacity } = await import("../app/footage/kits.ts");
+  const p = { x: 22, y: 65, w: 16, h: 30, id: 1 };
+  const q = { x: 22, y: 36, w: 16, h: 30, id: 2 };
+  assert.equal(badgeOpacity(p, [p, q], 1), 0);
+  assert.equal(badgeOpacity(p, [p, { ...q, x: 150 }], 1), 1);
+  const fade = badgeOpacity(p, [p, { ...q, x: 50 }], 1);
+  assert.ok(fade > 0 && fade < 1);
+});
+
+test("a sudden team reading after another shirt needs corroboration", async () => {
+  const { steadyKits } = await import("../app/footage/kits.ts");
+  const alt = { color: "#ebe053", team: null },
+    red = { team: "B" };
+  const frames = [
+    alt,
+    alt,
+    { ...alt, color: "#d5cb48" },
+    red,
+    { team: null },
+    red,
+    red,
+  ].map((p, i) => ({
+    ms: i * 30,
+    players: [{ ...p, id: 5, x: 6, y: 10, w: 12, h: 30 }],
+  }));
+  const stable = steadyKits(frames);
+  assert.equal(stable[2].players[0].color, alt.color);
+  assert.equal(stable[3].players[0].team, null);
+  assert.equal(stable[4].players[0].team, null);
+  assert.equal(stable[5].players[0].team, null);
+  assert.equal(stable[6].players[0].team, "B");
+  assert.equal(frames[3].players[0].team, "B");
+  frames[3].cut = true;
+  assert.equal(steadyKits(frames)[3].players[0].team, "B");
+});
