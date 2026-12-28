@@ -74,8 +74,6 @@ the entire outgoing range for private data, secrets and author identities.
 
 For each web milestone, capture representative desktop and phone screenshots
 in ignored reports/, inspect them and include them in the completion reply.
-Open the finished preview on the Mac and verify the URL. Keep the private
-interview guide in ignored `data/local/learning/` current with engineering
-decisions, limitations and evidence. Keep it out of Git. At
+Open the finished preview on the Mac and verify the URL. At
 project completion reserve a guided walkthrough and mock interview with
 the owner, including questions about their own contributions and AI use.

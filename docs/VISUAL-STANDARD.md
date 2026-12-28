@@ -37,7 +37,7 @@ measurement gap with an unmarked prediction.
    source ticks, displayed frames and raw detections. A low jitter metric alone
    cannot establish accuracy. Diagnose the cause and change method if a fix
    fails. Recheck affected windows and the full clip.
-4. Update the handoff, interview guide, changelog and GitHub development branch.
+4. Update the handoff, changelog and GitHub development branch.
    Review the complete outgoing history and author identities. Use only
    synthetic screenshots or motion examples cleared for public use. Keep the
    recording, source footage, private captures, diagnoses and local URLs out
