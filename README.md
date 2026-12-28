@@ -700,7 +700,7 @@ that window. The ring shows the recorded restart spot. A held ball indicates
 a source stoppage. Missing samples stay missing. Statistics reset on gaps,
 window boundaries and track changes. Speed estimates use displacement over
 about half a second. Distance sums successive positions. These are local
-estimates and include measurement noise. See the [interview guide](docs/INTERVIEW.md).
+estimates and include measurement noise.
 
 The optional local acceptance check `node tests/bundesliga.js` runs from web
 with both services, Chrome and the local Köln–Bayern dataset available. It

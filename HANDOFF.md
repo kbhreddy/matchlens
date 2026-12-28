@@ -306,7 +306,7 @@ tests, type check and production build passed. Local Chrome checks passed
 at 1440, 390 and 320 px. Compared 3,259 frames in five Next.js responses
 against the Python replay including H2 stoppage and the last window.
 Safari, physical phones and hosted 5C CI remain unverified. Screenshots
-stay in ignored reports/5c. See [interview notes](docs/INTERVIEW.md).
+stay in ignored reports/5c.
 Batches 5B and 5C are local. No publication approved.
 
 ## Batch 5B · Local web match centre

@@ -114,6 +114,6 @@ and withhold unsupported claims.
 ## Final learning and interview milestone
 
 After the product work, reserve a dedicated walkthrough and mock technical
-interview. Use the [interview guide](docs/INTERVIEW.md) to trace a fixture
+interview. Trace a fixture
 from source to screen, reproduce a bug and its test, discuss limitations
 and explain the owner's decisions and contributions in their own words.
