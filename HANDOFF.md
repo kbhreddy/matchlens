@@ -30,7 +30,7 @@ for inspection. Liquid Glass and box smoothing are unchanged.
 | Measurements shown | 25,155 | 25,464 | 29,150 |
 | Separate display estimates | 10 | 10 | 31 |
 | Adjacent same-ID colour changes | 191 | 0 | 0 |
-| Neutral display marks | 965 | 755 | 1,179 |
+| Neutral display marks | 965 | 1,885 | 1,179 |
 | Mean centre deviation | 0.273 px | 0.288 px | 0.277 px |
 | Matched centres on four labelled frames | 53/63 | 53/63 | 63/63 |
 
@@ -49,7 +49,7 @@ seven reconnect different IDs and four span formerly occupied intervals.
 With weak recovery and stitching but without fragment rescue, there are
 61 visible short gaps and 353 filtered boxes. Showing 59 additional
 measurements exposes 21 more short gaps. Without weak recovery the new
-tracker shows 131 short gaps. Avoid reducing the count by hiding people.
+tracker shows 128 short gaps. Avoid reducing the count by hiding people.
 
 - **13.46–13.83 s** · The blue player keeps ID 73 across the overlap
   instead of changing from 82 to 96. A merged detection still covers the
@@ -67,6 +67,21 @@ There were 23,268 matches from 26,400 labels. Adjacent same-ID role
 changes are zero by construction for strong observations. Earlier output
 had no role field. Abstention is allowed and the role and colour results
 measure consistency only. No goalkeeper was confirmed on this broadcast.
+
+A manual check exposed a majority vote assigning blue to a red player
+at 0.000–0.808 s. Track 13 follows different players through the overlap.
+Sustained opposing evidence now leaves that track segment and two others
+neutral throughout. This increases neutral marks from 755 in the first 6B.5 run
+to 1,885. The identity exchange remains unresolved. On 35 other strong
+measurements the vote still differs from the local team reading. The raw
+reading remains available. No ID, detection, estimate or gap count changed
+in this follow-up.
+
+The next structural improvement is to split a tracklet at a sustained
+kit-colour conflict boundary and vote each side separately, instead of
+neutralising the whole track. Pursue it alongside a permissively licensed
+football detector upgrade. The guard only checks tracks whose winning label
+is team A or B, so swatch-colour winners are still unguarded.
 
 Replaying saved people proposals from the AGPL-3.0 football model reduced
 visible short interruptions by nine relative to current YOLOX. It also
@@ -95,12 +110,12 @@ recovery at stitches, out-of-bounds torso crops and fragments confirming
 each other. Offline linking compares only temporally eligible endpoints.
 The decoder limits analysis to 60 seconds and 3,600 frames.
 
-Ruff, Pyright, 386 Python tests, TypeScript, 105 Node tests, production
+Ruff, Pyright, 387 Python tests, TypeScript, 105 Node tests, production
 build and synthetic browser flow passed. The matrix passes 13/13 online
 and after stitching, including 500 ms disappearance and 450 ms crossing.
 The live upload reproduced the replay on all 1,820 frames. Full Chrome
-playback sampled 1,434 distinct times with zero stale marks or ID or kit
-disagreements against the display ledger. Raw seeking, recovered box
+playback before the final kit guard sampled 1,434 distinct times with
+zero stale marks or ID or kit disagreements against the display ledger. Raw seeking, recovered box
 selection and Chrome and WebKit checks at five widths passed. Open the
 ignored local report at `reports/6b5/index.html` for both full comparisons,
 quarter-speed clips, gate JSON and the 82 timestamps. Browser captures

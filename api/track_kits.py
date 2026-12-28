@@ -35,6 +35,20 @@ def _position(p, players, width, height):
     return None
 
 
+def _conflicting_run(samples, winner):
+    """A long track may contain two players even when one dominates the vote."""
+    support = 0.0
+    for (start, a, _), (end, b, _) in pairwise(samples):
+        dt = end - start
+        if not 0 < dt <= 150 or not a["team"] or a["team"] == winner or b["team"] != a["team"]:
+            support = 0.0
+            continue
+        support += min(a["score"], b["score"]) * dt
+        if support >= 90:
+            return True
+    return False
+
+
 def _vote(samples):
     labels: dict[str, float] = defaultdict(float)
     midpoint = (samples[0][0] + samples[-1][0]) / 2
@@ -79,7 +93,8 @@ def _vote(samples):
             and (votes >= 0.5 * weight or bracketed)
         ):
             if winner in ("A", "B"):
-                team, role = winner, "player"
+                if not _conflicting_run(samples, winner):
+                    team, role = winner, "player"
             else:
                 color = winner
                 for candidate in ("goalkeeper", "official"):

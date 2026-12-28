@@ -102,3 +102,8 @@ class TrackKits(unittest.TestCase):
         for frame in frames[4:]:
             frame["players"][0]["team"] = None
         self.assertEqual(votes(frames), [UNKNOWN] * 20)
+
+    def test_long_majority_cannot_repaint_a_sustained_opposing_shirt(self):
+        for dt in (20, 40):
+            frames = sequence(["B"] * (600 // dt) + [None] * 5 + ["A"] * (6000 // dt), dt)
+            self.assertTrue(all(v == UNKNOWN for v in votes(frames)))
