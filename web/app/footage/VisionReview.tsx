@@ -319,6 +319,7 @@ function ShirtEditor({
       }}
     >
       <p>
+        {player.recovered && "Recovered low-confidence box · "}
         Detection score {player.score.toFixed(2)} · Shirt OCR{" "}
         {player.shirt == null ? "unknown" : "suggests #" + player.shirt}
       </p>

@@ -214,6 +214,114 @@ class Observations(unittest.TestCase):
         self.assertEqual(update(250, 45), [1])
         self.assertEqual(update(700, 45, 46), [3, 4])
 
+    def test_parallel_players_keep_both_ids_regardless_of_detection_order(self):
+        for step in (7, 8):
+            for reverse in (False, True):
+                tracks = Tracks()
+                for n in range(3):
+                    people = [dict(x=x + n * step, y=30, w=14, h=40, team="A")
+                              for x in (20, 32)]
+                    tracks.update(people[::-1] if reverse and n else people, 50 * n)
+                    self.assertEqual([p["id"] for p in people], [1, 2])
+
+    def test_consensus_pan_is_not_a_scene_cut(self):
+        field = np.full((240, 640, 3), [30, 120, 40], np.uint8)
+        detector = Mock()
+        scene = Scene(detector)
+        for ms, shift in [(0, 0), (50, 42), (100, 84)]:
+            boxes = [(20 + 91 * i + shift, 50 + i * 8, 14, 40, 0.9) for i in range(6)]
+            detector.detect.return_value = boxes, []
+            row = scene.frame(field, ms, ms, False)
+            self.assertFalse(row["cut"])
+            self.assertEqual([p["id"] for p in row["players"]], list(range(1, 7)))
+            self.assertEqual([p["x"] for p in row["players"]], [b[0] for b in boxes])
+
+    def test_recover_only_unique_measured_boxes_between_matching_anchors(self):
+        from api.vision_worker import recover
+
+        def frame(ms, *players):
+            return dict(ms=ms, players=list(players), cut=False, gap=False)
+
+        left = dict(id=1, x=20, y=10, w=14, h=40, team="A")
+        right = dict(left, x=32)
+        weak = dict(x=25, y=11, w=13, h=39, team=None, score=0.16, pitch=None, shirt=None)
+        other = dict(left, id=2, x=100)
+
+        def attempt(candidates, *, middle=other, end=right, **patch):
+            frames = [frame(0, left), frame(30, middle), frame(90, end)]
+            frames[1].update(patch)
+            recover(frames, [[], candidates, []])
+            return frames[1]["players"]
+
+        self.assertEqual(attempt([weak]), [other, dict(weak, id=1, recovered=True)])
+        self.assertNotIn("id", weak)
+        self.assertEqual(attempt([dict(weak, x=34)], end=dict(right, x=62)), [other])
+        unknown = [frame(0, dict(left, team=None)), frame(30, other),
+                   frame(90, dict(right, team=None))]
+        recover(unknown, [[], [dict(weak, team="A")], []])
+        self.assertIsNone(unknown[1]["players"][1]["team"])
+        for candidates in ([], [weak, dict(weak, x=26)], [dict(weak, x=42)],
+                           [dict(weak, team="B")], [dict(weak, h=70)]):
+            self.assertEqual(attempt(candidates), [other])
+        for override in (dict(cut=True), dict(gap=True), dict(end=dict(right, team="B"))):
+            self.assertEqual(attempt([weak], **override), [other])
+        self.assertEqual(attempt([weak], players=[]), [])
+        self.assertEqual(len(attempt([weak], middle=dict(other, x=28))), 1)
+        frames = [frame(0, left), frame(30, other), frame(60, other), frame(90, right)]
+        recover(frames, [[], [weak], [], []])
+        self.assertEqual(frames[1]["players"], [other])
+
+    def test_tall_unclassified_merge_cannot_take_a_known_shirt(self):
+        tracks = Tracks()
+        blue = dict(x=30, y=20, h=40, w=14, team="A")
+        merged = dict(blue, team=None, h=62)
+        tracks.update([blue], 0)
+        tracks.update([merged], 40)
+        self.assertNotEqual(merged["id"], blue["id"])
+        separated = [dict(x=32, y=20, h=41, w=14, team="A"),
+                     dict(x=29, y=38, h=48, w=15, team=None)]
+        tracks.update(separated, 80)
+        self.assertEqual(separated[0]["id"], blue["id"])
+
+    def test_weak_box_contested_by_two_tracks_stays_unassigned(self):
+        from api.vision_worker import recover
+
+        pair = [dict(id=i, x=x, y=20, w=14, h=40, team="A")
+                for i, x in enumerate((30, 42), 1)]
+        other = dict(pair[0], id=3, x=200)
+        frames = [dict(ms=i * 30, players=ps, cut=False, gap=False)
+                  for i, ps in enumerate([pair, [other], pair[::-1]])]
+        recover(frames, [[], [dict(x=36, y=20, w=14, h=40, team="A")], []])
+        self.assertEqual(frames[1]["players"], [other])
+
+    def test_pan_with_new_entrants_and_one_distant_player(self):
+        tracks = Tracks()
+        anchors = [dict(x=i * 80, y=30, w=12, h=40 if i else 18, team="A")
+                   for i in range(8)]
+        tracks.update(anchors, 0)
+        current = [dict(x=i * 80 + 25, y=30, w=12, h=40 if i else 18, team="A")
+                   for i in range(11)]
+        self.assertTrue(tracks.consistent_pan(current, 50))
+        tracks.update(current, 50)
+        self.assertEqual([p["id"] for p in current[1:8]], list(range(2, 9)))
+
+    def test_reserve_needs_grass_beside_feet_not_just_inside_field_hull(self):
+        field = np.full((180, 400, 3), [30, 120, 40], np.uint8)
+        detector = Mock()
+
+        def detect(image, *, reserve):
+            reserve.extend([(30, 30, 14, 40, 0.17), (180, 30, 14, 40, 0.16)])
+            return [], []
+
+        detector.detect.side_effect = detect
+        scene = Scene(detector)
+        scene.kits.centres = np.array([[30., 20., 150.], [200., 120., 20.]])
+        field[20:70, 5:90] = [200, 200, 200]
+        field[30:70, 180:194] = [30, 20, 150]
+        reserve = []
+        scene.frame(field, 0, 0, False, reserve)
+        self.assertEqual([p["x"] for p in reserve], [180])
+
     def test_shared_pan_recovers_player_without_inventing_a_missing_box(self):
         tracks = Tracks()
 
@@ -297,7 +405,13 @@ class Observations(unittest.TestCase):
             from api.detection import DIGEST
             digest.return_value.hexdigest.return_value = DIGEST
             load.return_value.forward.return_value = raw
-            people, balls = YoloX().detect(np.zeros((540, 960, 3), np.uint8))
+            detector = YoloX()
+            image = np.zeros((540, 960, 3), np.uint8)
+            raw[0, 1620, 4:6] = [0.5, 0.4]
+            people, balls = detector.detect(image)
+            reserve = []
+            self.assertEqual(detector.detect(image, reserve=reserve), [people, balls])
+            self.assertEqual(reserve, [(234, 234, 12, 12, 0.2)])
         self.assertEqual(people, [(114, 234, 12, 12, 0.72)])
         self.assertEqual(balls, [(594, 234, 12, 12, 0.72)])
 

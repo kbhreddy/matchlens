@@ -77,7 +77,7 @@ export function guides(frames: Frame[]): Guide[][] {
               boundary.gap ||
               sample.team !== p.team ||
               sample.color !== p.color ||
-              sample.score < (neutral ? 0.4 : 0.28) ||
+              sample.score < 0.28 ||
               !stable(last, sample) ||
               boundary.ms <= frames[Math.max(index, index - step) - 1].ms ||
               Math.abs(frames[index].ms - frames[edge].ms) > 160
@@ -97,7 +97,7 @@ export function guides(frames: Frame[]): Guide[][] {
         continue;
       // Longer bridges also need a consistent travel direction. An abrupt
       // reversal could be another person entering the same area.
-      if (dt > 100) {
+      if (dt > 100 || neutral) {
         const dx = (p.x - l.x) / dt,
           dy = (p.y - l.y) / dt;
         const error = (q: Detection, edge: Detection, elapsed: number) =>
@@ -118,14 +118,20 @@ export function guides(frames: Frame[]): Guide[][] {
           w = mix("w"),
           h = mix("h");
         // Avoid duplicate marks after a possible re-identification.
-        if (
-          frames[k].players.some(
-            (q) =>
-              Math.abs(x + w / 2 - q.x - q.w / 2) < Math.max(q.w, w) * 0.65 &&
-              Math.abs(y + h / 2 - q.y - q.h / 2) < Math.max(h, q.h) * 0.48,
-          )
-        )
-          break;
+        const blocked = frames[k].players.some((q) => {
+          const dx = Math.abs(x + w / 2 - q.x - q.w / 2) / Math.max(q.w, w);
+          const dy = Math.abs(y + h / 2 - q.y - q.h / 2) / Math.max(h, q.h);
+          if (dx >= 0.65 || dy >= 0.48) return false;
+          // Partial overlap is safe only when both identities coexist on
+          // each side. Never draw two boxes over the same centre.
+          if ((dx < 0.45 && dy < 0.3) || !p.team || !q.team || q.team === p.team)
+            return true;
+          return [a, f].some((edge) => {
+            const other = edge.players.find((r) => r.id === q.id);
+            return !other || other.team !== q.team || !stable(other, q);
+          });
+        });
+        if (blocked) break;
         bridge.push({ id: p.id, x, y, w, h, team: p.team, color: p.color });
       }
       if (bridge.length === i - j - 1)
@@ -227,8 +233,7 @@ export function continuity(
         !box.color &&
         left &&
         right &&
-        ms - left.ms <= 200 &&
-        right.ms - ms <= 200
+        right.ms - left.ms <= 250
       )
         box.team = left.p.team;
       box.opacity = Math.min(
@@ -269,7 +274,7 @@ export function continuity(
       }
       run.push({ i, box, observed, clear });
     };
-    for (const p of f.players) add(p, true, clearance(p, f.players));
+    for (const p of f.players) add(p, !p.recovered, clearance(p, f.players));
     for (const p of estimates[i])
       add(
         p,

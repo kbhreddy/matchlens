@@ -25,7 +25,7 @@ def field_mask(hsv):
     return cv.fillConvexPoly(np.zeros_like(grass), field, 1)
 
 
-def observe(bgr, boxes, mask, kits, matrix):
+def observe(bgr, boxes, mask, kits, matrix, *, weak=False):
     height, width = mask.shape
     players, colours, reliable = [], [], []
     pitch_hue = kits.pitch_hue(bgr, mask)
@@ -53,7 +53,7 @@ def observe(bgr, boxes, mask, kits, matrix):
                 w=w,
                 h=h,
                 score=score,
-                shirt=shirt_number(torso),
+                shirt=None if weak else shirt_number(torso),
                 pitch=project(matrix, u, v),
             )
         )
@@ -83,7 +83,7 @@ def ball_observation(boxes, mask, last, ms):
     return dict(x=u, y=v, score=score)
 
 
-def changed_view(previous, current, old_matrix, matrix, shape):
+def changed_view(previous, current, old_matrix, matrix, shape, tracks, ms):
     """Two grass-dominated views can have nearly identical colour histograms."""
     height, width = shape
     if matrix is not None and old_matrix is not None:
@@ -100,7 +100,7 @@ def changed_view(previous, current, old_matrix, matrix, shape):
             for q in previous)
         for p in current
     )
-    return matches < 0.4 * len(current)
+    return matches < 0.4 * len(current) and not tracks.consistent_pan(current, ms)
 
 
 class Frame(TypedDict):
@@ -131,7 +131,7 @@ class Scene:
         self.players = []
         self.matrix = None
 
-    def frame(self, image, ms, pts, gap) -> Frame:
+    def frame(self, image, ms, pts, gap, reserve=None) -> Frame:
         thumb = cv.resize(image, (48, 27), interpolation=cv.INTER_AREA)
         cut = self.thumb is not None and cv.absdiff(thumb, self.thumb).mean() > 32
         self.thumb = thumb
@@ -144,23 +144,44 @@ class Scene:
             self.reset()
         matrix, players, ball = None, [], None
         if field is not None:
+            weak = []
             if self.detector is None:
                 boxes, balls = graphic_players(hsv), graphic_ball(image)
             else:
-                boxes, balls = self.detector.detect(image)
+                boxes, balls = self.detector.detect(
+                    image, reserve=weak if reserve is not None else None
+                )
             # A close-up is not a calibrated wide view, even if the grass fills it.
             if any(h > image.shape[0] * 0.5 for _, _, _, h, _ in boxes):
                 self.reset()
             else:
                 matrix = self.mapper.update(image)
                 players, candidates, samples = observe(image, boxes, field, self.kits, matrix)
-                if changed_view(self.players, players, self.matrix, matrix, field.shape):
+                if changed_view(self.players, players, self.matrix, matrix, field.shape,
+                                self.tracks, ms):
                     self.reset()
                     cut = True
                 self.players, self.matrix = players, matrix
                 self.tracks.update(players, ms)
                 self.kits.confirm(players, candidates, ms)
                 self.kits.confirm_colours(players, samples)
+                if reserve is not None and weak and self.kits.centres is not None:
+                    # Keep weak readings out of palette learning, tracking and OCR review.
+                    # The field hull can include boards. Require actual turf
+                    # beside the lower legs before promoting a weak box.
+                    on_grass = []
+                    for box in weak:
+                        x, y, w, h, _ = box
+                        feet = hsv[y + h - h // 3:y + h, max(0, x - w):x + 2 * w]
+                        if not feet.size:
+                            continue
+                        turf = cv.inRange(feet, (30, 42, 32), (95, 255, 255))
+                        if cv.countNonZero(turf) >= 0.3 * turf.size:
+                            on_grass.append(box)
+                    candidates, _, _ = observe(
+                        image, on_grass, field, self.kits, matrix, weak=True
+                    )
+                    reserve.extend(candidates[:12])
                 ball = ball_observation(balls, field, self.ball, ms)
                 if ball:
                     self.ball = (ms, ball["x"], ball["y"])
@@ -175,6 +196,68 @@ class Scene:
         )
 
 
+def recover(frames, reserves):
+    """Recheck weaker measurements only inside a short, already associated gap."""
+    def close(a, b):
+        return hypot(a["x"] + a["w"] / 2 - b["x"] - b["w"] / 2,
+                     a["y"] + a["h"] / 2 - b["y"] - b["h"] / 2) <= 0.68 * min(a["h"], b["h"])
+
+    last = {}
+    proposals = []
+    claimed, contested = set(), set()
+    for i, frame in enumerate(frames):
+        if frame["cut"] or frame["gap"] or not frame["players"]:
+            last.clear()
+        for p in frame["players"]:
+            prior = last.get(p["id"])
+            last[p["id"]] = (i, p)
+            if prior is None:
+                continue
+            j, a = prior
+            dt = frame["ms"] - frames[j]["ms"]
+            h = min(a["h"], p["h"])
+            if (j == i - 1 or not 0 < dt <= 180 or not close(a, p)
+                    or max(a["h"], p["h"]) > 1.25 * h
+                    or (a["team"] and p["team"] and a["team"] != p["team"])):
+                continue
+            team = a["team"] or p["team"]
+            additions = []
+            previous = a
+            for k in range(j + 1, i):
+                t = (frames[k]["ms"] - frames[j]["ms"]) / dt
+                x = (1 - t) * (a["x"] + a["w"] / 2) + t * (p["x"] + p["w"] / 2)
+                y = (1 - t) * (a["y"] + a["h"] / 2) + t * (p["y"] + p["h"] / 2)
+
+                def distance(q, x=x, y=y):
+                    return hypot(q["x"] + q["w"] / 2 - x, q["y"] + q["h"] / 2 - y)
+
+                if any(distance(q) < 0.4 * h for q in frames[k]["players"]):
+                    break
+                nearby = [q for q in reserves[k] if 0.8 * h <= q["h"] <= 1.25 * h
+                          and distance(q) < 0.2 * h]
+                if len(nearby) != 1:
+                    break
+                q = nearby[0]
+                if not close(previous, q) or (team and q["team"] and q["team"] != team):
+                    break
+                previous = q
+                team = team or q["team"]
+                if id(q) in claimed:
+                    contested.add(id(q))
+                claimed.add(id(q))
+                additions.append((k, q))
+            else:
+                if close(previous, p):
+                    proposals.append((p["id"], additions))
+
+    # Resolve competing returns before writing, independent of detection order.
+    for track, additions in proposals:
+        if not any(id(q) in contested for _, q in additions):
+            for k, q in additions:
+                # Weak colour can veto a match, never vote for a kit.
+                frames[k]["players"].append(dict(q, id=track, team=None, recovered=True))
+
+
 def analyze(job: Path, demo: bool):
     cv.setNumThreads(4)
     ledger = json.loads((job / "frames.json").read_text())
@@ -183,6 +266,7 @@ def analyze(job: Path, demo: bool):
     gaps = set(ledger["gap_indices"])
     scene = Scene(None if demo else YoloX())
     frames = []
+    reserves = []
     # Use a single FFmpeg binding in this subprocess. Only open the re-encoded
     # private preview. Check each decoded presentation time against the ledger.
     video = cv.VideoCapture(str(job / "preview.mp4"), cv.CAP_FFMPEG)
@@ -199,11 +283,14 @@ def analyze(job: Path, demo: bool):
                 or (frames and ms <= frames[-1]["ms"])
             ):
                 raise ValueError("Timeline mismatch")
-            frames.append(scene.frame(image, ms, stamp, n in gaps))
+            reserves.append([])
+            frames.append(scene.frame(image, ms, stamp, n in gaps, reserves[-1]))
             if n % 10 == 0:
                 (job / "vision-progress.txt").write_text(str((n + 1) * 99 // len(pts)))
         if not frames or video.read()[0]:
             raise ValueError("Incomplete ledger")
+        if not demo:
+            recover(frames, reserves)
         result = dict(
             state="ready",
             progress=100,

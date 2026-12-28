@@ -28,7 +28,7 @@ class YoloX:
         self.grid = np.vstack(grids)
         self.stride = np.array(strides)[:, None]
 
-    def detect(self, bgr):
+    def detect(self, bgr, *, reserve=None):
         height, width = bgr.shape[:2]
         scale = 640 / max(width, height)
         resized = cv.resize(bgr, (max(1, int(width * scale)), max(1, int(height * scale))))
@@ -38,7 +38,7 @@ class YoloX:
         raw = self.net.forward()[0]
         scores = raw[:, 4:5] * raw[:, [5, 37]]
         out = []
-        for k, threshold in enumerate((0.28, 0.18)):
+        for k, threshold in enumerate((0.10 if reserve is not None else 0.28, 0.18)):
             selected = scores[:, k] >= threshold
             pred = raw[selected]
             strides = self.stride[selected] / scale
@@ -53,7 +53,9 @@ class YoloX:
                 x1, y1 = max(0, x), max(0, y)
                 x2, y2 = min(x + w, width), min(y + h, height)
                 if x2 > x1 and y2 > y1:
-                    group.append((x1, y1, x2 - x1, y2 - y1, round(conf[i], 3)))
+                    weak = k == 0 and conf[i] < 0.28
+                    target = reserve if weak and reserve is not None else group
+                    target.append((x1, y1, x2 - x1, y2 - y1, round(conf[i], 5 if weak else 3)))
             out.append(group)
         return out
 
@@ -295,7 +297,7 @@ class Kits:
         self.support = current
 
 
-def _pan(last, players, ms):
+def _pan(last, players, ms, *, strict=False):
     """Consensus camera translation from independent shirt matches in the previous sample."""
     if min(len(last), len(players)) < 4:
         return 0.0, 0.0
@@ -311,7 +313,7 @@ def _pan(last, players, ms):
             if team and p["team"] and team != p["team"]:
                 continue
             dx, dy = p["x"] + p.get("w", 0) / 2 - x, p["y"] - y
-            if 0.75 < p["h"] / h < 1.35 and hypot(dx, dy) < h:
+            if 0.75 < p["h"] / h < 1.35 and hypot(dx, dy) < 1.35 * h:
                 votes.append((dx, dy, i, j, h))
     minimum = max(4, (len(anchors) + 1) // 2)
     if len(votes) < minimum:
@@ -327,9 +329,16 @@ def _pan(last, players, ms):
                 group.append((x, y))
         if len(group) > len(best):
             best = group
+    # Require strong consensus but allow people to enter or leave the shot.
+    if not best:
+        return 0.0, 0.0
+    shift = tuple(float(v) for v in np.median(best, axis=0))
+    if strict or hypot(*shift) >= np.median([row[-1] for row in anchors]):
+        small, large = sorted((len(anchors), len(players)))
+        minimum = max(5, (3 * small + 3) // 4, (large + 1) // 2)
     if len(best) < minimum:
         return 0.0, 0.0
-    return tuple(float(v) for v in np.median(best, axis=0))
+    return shift
 
 
 class Tracks:
@@ -338,6 +347,9 @@ class Tracks:
     def __init__(self):
         self.last = {}
         self.counter = 0
+
+    def consistent_pan(self, players, ms):
+        return _pan(self.last, players, ms, strict=True) != (0.0, 0.0)
 
     def update(self, players, ms):
         self.last = {i: row for i, row in self.last.items() if 0 < ms - row[0] <= 400}
@@ -353,6 +365,10 @@ class Tracks:
                 ratio = p["h"] / height
                 if (team and p["team"] and p["team"] != team) or not 0.55 < ratio < 1.8:
                     continue
+                # Merged bodies can retain one head but lose the shirt.
+                # Keep its identity available for the split.
+                if team and not p["team"] and ratio > 1.4:
+                    continue
                 dt = ms - t
                 horizon = min(120, dt)
                 d = hypot(cx - x - vx * horizon, p["y"] - y - vy * horizon)
@@ -360,12 +376,31 @@ class Tracks:
                 if d <= radius:
                     age = 0 if t == recent else 0.22 + (recent - t) / 800
                     size = 0.5 * abs(height - p["h"]) / max(height, p["h"])
-                    choices.append((d / radius + age + size, j, i))
+                    split = 0.35 if not team and p["team"] and ratio < 0.75 else 0
+                    choices.append((d / radius + age + size + split, j, i))
         used = set()
         for _, j, i in sorted(choices):
             if i not in used and "id" not in players[j]:
                 players[j]["id"] = i
                 used.add(i)
+        # A near neighbour can steal the cheapest edge, forcing a swap or
+        # stranding the second player. Repair only fresh, eligible pairs.
+        costs = {(j, i): cost for cost, j, i in choices if self.last[i][0] == recent}
+        for (j, i), cost in costs.items():
+            taken = players[j].get("id")
+            if taken == i or (j, taken) not in costs:
+                continue
+            for k, other in enumerate(players):
+                if k == j or (k, taken) not in costs:
+                    continue
+                assigned = other.get("id")
+                if assigned != i and (assigned is not None or i in used):
+                    continue
+                current = costs[j, taken] + (costs[k, i] if assigned else 1.0)
+                if cost + costs[k, taken] < current:
+                    players[j]["id"], other["id"] = i, taken
+                    used.add(i)
+                    break
         for p in players:
             vx = vy = 0.0
             team = p["team"]

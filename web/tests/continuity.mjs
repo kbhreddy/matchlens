@@ -136,3 +136,59 @@ test("an unflagged large clock step cannot produce an estimate", () => {
   raw[9].ms = 389;
   assert.equal(timeline(raw).estimates.flat().length, 0);
 });
+
+test("partial overlap with a separately tracked opponent keeps a dashed guide", () => {
+  const raw = seq(20, [8]);
+  raw.forEach((f, i) =>
+    f.players.push(player(i, { id: 7, team: "B", x: 32 + 2 * i })),
+  );
+  const { frames, estimates } = timeline(raw);
+  assert.deepEqual(frames[8].players.map((p) => p.id), [7]);
+  assert.deepEqual(estimates[8].map((p) => p.id), [2]);
+  for (const i of [7, 9]) {
+    const broken = structuredClone(raw);
+    broken[i].players.pop();
+    assert.equal(timeline(broken).estimates.flat().length, 0);
+  }
+  raw[8].players[0].x = 36;
+  assert.equal(timeline(raw).estimates.flat().length, 0);
+});
+
+test("distant neutral players keep their colour unknown across a stable miss", () => {
+  const raw = seq(20, [8]);
+  for (const f of raw)
+    for (const p of f.players) Object.assign(p, { team: null, score: 0.32 });
+  const g = timeline(raw).estimates[8];
+  assert.equal(g.length, 1);
+  assert.equal(g[0].team, null);
+  raw[9].players[0].x += 24;
+  assert.equal(timeline(raw).estimates.flat().length, 0);
+});
+
+test("kit recovery covers a whole short dropout or leaves it entirely unknown", async () => {
+  const { steadyKits } = await import("../app/footage/kits.ts");
+  for (const length of [6, 9]) {
+    const raw = seq(50);
+    for (let i = 10; i < 10 + length; i++) raw[i].players[0].team = null;
+    const { frames } = subject.continuity(raw, steadyKits(raw), () => 1);
+    const missed = frames.slice(10, 10 + length);
+    assert.ok(missed.every((f) => f.players[0].team === (length === 6 ? "A" : null)));
+    assert.equal(raw[12].players[0].team, null);
+  }
+});
+
+test("a recovered box cannot confirm two isolated sightings or vote on kit support", () => {
+  const brief = seq(3);
+  brief.forEach((f, i) => (f.ms = i * 45));
+  const weak = { recovered: true, score: 0.12, team: null };
+  Object.assign(brief[1].players[0], weak);
+  assert.equal(timeline(brief).frames.flatMap((f) => f.players).length, 0);
+
+  const raw = seq(7);
+  raw[2].players[0].team = null;
+  Object.assign(raw[4].players[0], weak);
+  const { frames } = timeline(raw);
+  assert.equal(frames[2].players[0].team, "A");
+  assert.equal(frames[4].players[0].team, "A");
+  assert.equal(raw[4].players[0].team, null);
+});

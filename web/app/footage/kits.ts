@@ -159,7 +159,9 @@ export function steadyKits(frames: Frame[]): Frame[] {
           if (
             boundary.cut ||
             boundary.gap ||
-            Math.abs(frames[k].ms - f.ms) > 150
+            boundary.ms <= frames[Math.min(k, k - step)].ms ||
+            boundary.ms - frames[Math.min(k, k - step)].ms > 150 ||
+            Math.abs(frames[k].ms - f.ms) > 250
           )
             return;
           const other = frames[k].players.find((v) => v.id === p.id);
@@ -169,7 +171,7 @@ export function steadyKits(frames: Frame[]): Frame[] {
               0.75 * Math.min(other.h, last.h)
           )
             return;
-          if (other.color || other.team) return other;
+          if (other.color || other.team) return { ...other, ms: frames[k].ms };
           last = other;
         }
       }
@@ -178,6 +180,8 @@ export function steadyKits(frames: Frame[]): Frame[] {
       if (
         !before ||
         !after ||
+        // A per-side timeout can flash a swatch only in the middle.
+        after.ms - before.ms > 250 ||
         before.team !== after.team ||
         before.color !== after.color ||
         (p.team && p.team !== before.team)

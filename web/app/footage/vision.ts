@@ -1,4 +1,5 @@
 export type Detection = {
+  recovered?: boolean;
   opacity?: number;
   badge?: number;
   id: number;

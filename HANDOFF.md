@@ -1,5 +1,83 @@
 # MatchLens V2.5 development handoff
 
+## 6B.3 · Tracking stabilization
+
+**The 95% display target remains open.** On the same authorized 49.058 s
+recording, 68 short display interruptions remain. The historical baseline
+was 456, so 95% requires at most 22. A short interruption means an ID
+returns within 100 ms of the first missing sample. Reset at a cut, flagged
+gap or empty source frame. This misses permanent losses and identity swaps.
+
+| Same broadcast | 6B.2 | 6B.3 |
+| --- | ---: | ---: |
+| Short interruptions before display processing | 397 | 193 |
+| Short interruptions in the default view | 78 | 68 |
+| Visible measured boxes | 24,535 | 25,155 |
+| Measured boxes filtered by default | 616 | 440 |
+| Dashed estimates | 179 | 10 |
+| Isolated single-sample appearances in default view | 0 | 0 |
+| Adjacent same-ID colour changes, including unknown | 260 | 191 |
+| Mean displayed centre deviation from neighbouring samples | 0.287 px | 0.273 px |
+
+Compared with `b15e6bb`, all 1,820 source times, cuts, gaps and 25,151
+original rectangles, scores and pitch values match. The worker recovered
+444 additional low-confidence detector boxes. Of these, 437 appear by
+default. Among the original boxes, 211 became visible and 28 previously
+visible ones were filtered. Use **Show raw detections** to inspect all
+accepted measurements. Lower jitter alone cannot establish accuracy.
+
+Four labelled frames matched 53 of 63 people, up from 50. Of 51 matched
+outfield players, 47 showed the expected kit, two were unknown, one was
+filtered and one showed a different swatch. Both keeper samples retained
+distinct colours. The broadcast still lacks ball and pitch calibration.
+
+### Changes and checks
+
+- The worker checks shared motion before declaring a formation jump,
+  repairs competing fresh assignments and guards against oversized
+  merged detections taking a known shirt. Existing cut and gap resets stay.
+- A weaker YOLOX box needs turf nearby, a unique fit between observations
+  and consistent motion and size. Recovery never seeds a track or votes for
+  a shirt. Selecting one identifies it as low confidence. Whole-interval
+  kit checks prevent a colour appearing only in the middle of a dropout.
+- Claude Opus 5.5 independently reviewed scoped code and rechecked fixes
+  for moving formations, recovery, kit evidence and confirmation. Tests
+  included 344 local Python checks (five local draft checks outside the
+  commit), 98 web tests, five release fixtures, Ruff, Pyright, TypeScript,
+  production build, Chrome, Playwright WebKit and both Bundesliga halves.
+  Full Chrome playback sampled 1,461 distinct broadcast times without
+  stale marks or ID or team-code mismatches against the prepared timeline.
+  Chrome reported the end at a paused seek to 49.025 s and cleared marks.
+  Seeking back to zero restored them. Physical phones remain unverified.
+
+### Independent synthetic comparison
+
+![Synthetic diagnostic at 14 seconds with 15 visible detections before and 20 after](docs/proof/6b3-tracking.jpg)
+
+The diagnostic uses the **upload model** on the same synthetic minute,
+with full-opacity outlines and temporary IDs. At an 8 px foot tolerance,
+one-to-one matches rose from 22,112 to 22,791 of 26,400 labels. Unmatched
+detections rose from 209 to 216. ID switches fell from 172 to 162, with
+127 switches after absence in both runs. At 4.55 s only 15 players
+matched. The separate demo detector still matched 26,376 labels and
+changed one ID on return at 35.05 s. The 4 s pan and 7 s transformed
+demo checks produced unchanged observation files.
+
+### Remaining failures and next scope
+
+- The opening eight seconds still have 11 short display gaps. At
+  13.46–13.83 s the player and official merge. The player returns with
+  a new ID. At 22.09–22.69 s merged bodies break continuity, and at
+  24.008 s one measured player is still filtered.
+- At 28.36–29.03 s and 32.13–32.89 s, boards attracted false detections.
+  The turf check rejected the weak additions there. Strong detections
+  remain available and green signage can still fool the check. Inspect
+  the touchline near 39.36 s and the fast pan at 43.06–43.63 s.
+- Next tracking work should validate merges and returning players on
+  additional permitted broadcasts with independent identity labels.
+  Four more recordings are needed for the planned five-clip check.
+  Video experience, release and interview preparation remain separate.
+
 ## Pause after 6B.2
 
 The GitHub tour features fresh, high-resolution synthetic captures of both
