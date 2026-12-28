@@ -11,6 +11,7 @@ export type Kits = {
   B: { color?: string; label: string };
   source?: "Scoreboard" | "Lineups" | "Synthetic";
   codes?: string[];
+  officials?: string[];
 };
 
 const aliases: Record<string, string> = {
@@ -132,9 +133,29 @@ export function legend(
   return result;
 }
 
-export function marker(player: Pick<Detection, "team" | "color">, kits: Kits) {
+// Undefined means neutral: officials and anyone without a supported shirt.
+export function marker(
+  player: Pick<Detection, "team" | "color" | "consensus">,
+  kits: Kits,
+) {
+  const role = player.consensus?.role;
+  if (
+    role !== "goalkeeper" &&
+    (role === "official" || kits.officials?.includes(player.color ?? ""))
+  )
+    return;
   if (valid(player.color)) return player.color;
   return player.team ? kits[player.team].color : undefined;
+}
+
+// The same kit can be voted official on one track and left unknown on another.
+export function officialShirts(frames: Frame[]) {
+  const colors = new Set<string>();
+  for (const f of frames)
+    for (const { consensus } of f.players)
+      if (consensus?.role === "official" && consensus.color)
+        colors.add(consensus.color);
+  return [...colors];
 }
 
 export function ink(color?: string) {
@@ -157,6 +178,7 @@ function trackletKits(frames: Frame[]): Frame[] {
       if (!p.recovered) supported.set(p.id, p.consensus);
       const vote = supported.get(p.id);
       if (!vote) continue;
+      p.consensus = vote;
       p.team = vote.team;
       p.color = vote.color ?? undefined;
     }
@@ -332,4 +354,91 @@ export function badgeOpacity(
     opacity = Math.min(opacity, Math.max(0, dx, dy) / (9 * size));
   }
   return opacity;
+}
+
+export type Pill = {
+  id: number;
+  text: string;
+  rank: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opacity: number;
+};
+
+// Sizes are screen pixels times `unit` (source pixels per screen pixel), so
+// labels look the same inline and fullscreen. A lower priority pill fades out
+// as it meets a higher one. No history, so seeking matches playback.
+export function pills(
+  players: Detection[],
+  kits: Kits,
+  {
+    width,
+    unit,
+    compact,
+    selected,
+    shirt,
+    badge,
+  }: {
+    width: number;
+    unit: number;
+    compact: boolean;
+    selected?: number;
+    shirt?: (id: number) => number | undefined;
+    badge?: (player: Detection) => number;
+  },
+): Pill[] {
+  const wanted = players.flatMap((p) => {
+    const number = shirt?.(p.id);
+    const role = p.consensus?.role;
+    const active = p.id === selected;
+    const text =
+      number != null
+        ? "#" + number
+        : active
+          ? "T" + p.id
+          : role === "goalkeeper"
+            ? "GK"
+            : role === "official"
+              ? "REF"
+              : !compact && p.team && !p.color && kits.source
+                ? kits[p.team].label
+                : null;
+    if (!text) return [];
+    const rank = active
+      ? 0
+      : number != null
+        ? 1
+        : role === "goalkeeper" || role === "official"
+          ? 2
+          : 3;
+    return [{ p, text, rank }];
+  });
+  wanted.sort((a, b) => a.rank - b.rank || a.p.id - b.p.id);
+  const placed: Pill[] = [];
+  for (const { p, text, rank } of wanted) {
+    const w = (text.length * 6.5 + 8) * unit;
+    const h = 14 * unit;
+    const above = p.y - h - 3 * unit;
+    const pill = {
+      id: p.id,
+      text,
+      rank,
+      x: Math.min(width - w, Math.max(0, p.x + p.w / 2 - w / 2)),
+      y: above < 0 ? p.y + p.h + 3 * unit : above,
+      w,
+      h,
+      opacity: rank > 1 ? (badge?.(p) ?? 1) : 1,
+    };
+    for (const other of placed) {
+      const dx = Math.abs(pill.x + w / 2 - other.x - other.w / 2);
+      const dy = Math.abs(pill.y - other.y);
+      const gap = Math.max(dx - (w + other.w) / 2, dy - h);
+      const clear = Math.min(1, Math.max(0, gap / (4 * unit)));
+      pill.opacity *= 1 - other.opacity * (1 - clear);
+    }
+    placed.push(pill);
+  }
+  return placed;
 }

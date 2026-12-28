@@ -185,3 +185,113 @@ test("an official crossing cannot recolour a player's earlier run", async () => 
   assert.equal(stable[5].players[0].team, "A");
   assert.equal(stable[18].players[0].color, "#efee13");
 });
+
+const sourced = {
+  A: { color: "#cc2233", label: "MUN" },
+  B: { color: "#88bbee", label: "NFO" },
+  source: "Scoreboard",
+};
+const person = (id, patch = {}) => ({
+  id,
+  x: 100 * id,
+  y: 100,
+  w: 20,
+  h: 50,
+  team: "A",
+  ...patch,
+});
+const vote = (role, color = null) => ({ team: null, color, role });
+const view = { width: 1280, unit: 1, compact: false };
+
+test("officials are neutral on every track while other distinct shirts keep their colour", async () => {
+  const { officialShirts } = await import("../app/footage/kits.ts");
+  const yellow = "#d6e55a",
+    orange = "#cd7b59";
+  const officials = officialShirts([
+    { players: [{ color: yellow, consensus: vote("official", yellow) }] },
+  ]);
+  const kits = { ...sourced, officials };
+  assert.equal(marker({ team: null, color: yellow }, kits), undefined);
+  assert.equal(marker({ team: null, color: orange }, kits), orange);
+  assert.equal(
+    marker(
+      { team: null, color: yellow, consensus: vote("goalkeeper", yellow) },
+      kits,
+    ),
+    yellow,
+  );
+});
+
+test("pills name only supported identities and phones drop the club codes", async () => {
+  const { pills } = await import("../app/footage/kits.ts");
+  const players = [
+    person(1),
+    person(2, { team: null }),
+    person(3, {
+      team: null,
+      color: "#cd7b59",
+      consensus: vote("goalkeeper", "#cd7b59"),
+    }),
+    person(4, { team: null, consensus: vote("official") }),
+    person(5, { team: null, color: "#212524", consensus: vote("unknown") }),
+  ];
+  const text = (options) =>
+    pills(players, sourced, options)
+      .map((p) => [p.id, p.text])
+      .sort();
+  assert.deepEqual(text(view), [
+    [1, "MUN"],
+    [3, "GK"],
+    [4, "REF"],
+  ]);
+  assert.deepEqual(text({ ...view, compact: true }), [
+    [3, "GK"],
+    [4, "REF"],
+  ]);
+  assert.deepEqual(
+    text({
+      ...view,
+      compact: true,
+      selected: 2,
+      shirt: (id) => (id === 1 ? 9 : undefined),
+    }),
+    [
+      [1, "#9"],
+      [2, "T2"],
+      [3, "GK"],
+      [4, "REF"],
+    ],
+  );
+  assert.equal(
+    pills(players, { ...sourced, source: undefined }, view).length,
+    2,
+  );
+});
+
+test("overlapping pills yield by priority and fade continuously", async () => {
+  const { pills } = await import("../app/footage/kits.ts");
+  const at = (gap, options = {}) =>
+    pills([person(1), person(2, { x: 100 + gap })], sourced, {
+      ...view,
+      ...options,
+    });
+  const opacity = (list, id) => list.find((p) => p.id === id).opacity;
+  assert.equal(opacity(at(0), 1), 1);
+  assert.equal(opacity(at(0), 2), 0);
+  assert.equal(opacity(at(100), 2), 1);
+  const width = at(100)[0].w;
+  const part = opacity(at(width + 2), 2);
+  assert.ok(part > 0 && part < 1);
+  assert.equal(opacity(at(0, { selected: 2 }), 2), 1);
+  assert.equal(opacity(at(0, { selected: 2 }), 1), 0);
+});
+
+test("pills keep a constant screen size and stay inside the picture", async () => {
+  const { pills } = await import("../app/footage/kits.ts");
+  const [small] = pills([person(1)], sourced, view);
+  const [large] = pills([person(1)], sourced, { ...view, unit: 2 });
+  assert.equal(large.h, 2 * small.h);
+  const [edge] = pills([person(1, { x: 0, y: 2 })], sourced, view);
+  assert.equal(edge.x, 0);
+  assert.equal(edge.y > 52, true);
+});

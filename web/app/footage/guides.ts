@@ -4,7 +4,7 @@ import type { Detection, Frame } from "./vision";
 // input to shirt review. Require two stable observations on each side.
 type Guide = Pick<
   Detection,
-  "id" | "x" | "y" | "w" | "h" | "team" | "color" | "opacity" | "badge" | "consensus"
+  "id" | "x" | "y" | "w" | "h" | "team" | "color" | "opacity" | "badge" | "consensus" | "recovered"
 >;
 export function guides(frames: Frame[]): Guide[][] {
   const result = frames.map(() => [] as Guide[]);
@@ -273,6 +273,7 @@ export function continuity(
       if (vote && !point.observed) {
         box.team = vote.team;
         box.color = vote.color ?? undefined;
+        box.consensus = vote;
       }
       box.opacity = Math.min(
         1,
@@ -282,13 +283,18 @@ export function continuity(
       // Look ahead to collisions so a badge fades down before contact and
       // returns gradually. Keep the player itself visible throughout.
       let alpha = point.clear;
+      // Ease down around low-confidence recoveries instead of blinking.
+      let weak = 0;
       for (const step of [-1, 1]) {
         for (let k = j + step; k >= 0 && k < run.length; k += step) {
           const dt = Math.abs(frames[run[k].i].ms - ms);
           if (dt >= 125) break;
+          if (run[k].box.recovered) weak = Math.max(weak, 1 - dt / 125);
           alpha = Math.min(alpha, run[k].clear + dt / 125);
         }
       }
+      if (box.recovered) weak = 1;
+      box.opacity *= 1 - 0.35 * weak;
       box.badge = alpha;
     }
   }

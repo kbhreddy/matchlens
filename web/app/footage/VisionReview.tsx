@@ -1,6 +1,5 @@
-import type { guides } from "./guides";
-import { badgeOpacity, marker, ink, type Kits } from "./kits";
-import { useState, type CSSProperties } from "react";
+import { badgeOpacity, marker, ink, pills, type Kits } from "./kits";
+import { useCallback, useState, type CSSProperties } from "react";
 import { ChevronDown, Map as MapIcon, Shirt } from "lucide-react";
 import {
   confirmedShirt,
@@ -30,8 +29,8 @@ function confirmed(reviews: Review[], id: number, ms: number) {
 
 // The SVG and video share a viewport. SVG's default xMidYMid meet matches
 // object-fit: contain, including letterboxing on portrait and wide clips.
+// Only measured boxes are drawn: a gap in the evidence stays empty.
 export function Overlay({
-  estimates,
   kits,
   frame,
   selected,
@@ -42,113 +41,98 @@ export function Overlay({
 }: Selection & {
   width: number;
   height: number;
-  estimates: ReturnType<typeof guides>[number];
 }) {
+  const [screen, setScreen] = useState({ width: 0, height: 0 });
+  const measure = useCallback((svg: SVGSVGElement | null) => {
+    if (!svg) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      setScreen({ width, height });
+    });
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, []);
   if (!frame) return null;
   const size = Math.min(width, height) / 540;
+  const scale = Math.min(screen.width / width, screen.height / height);
   const ball = frame.ball;
-  const ms = frame.ms;
-  // Use one badge layout so brief estimates never replace the team marker
-  // with a blank frame. Only measured boxes can be selected or reviewed.
-  function box(
-    p: (typeof estimates)[number],
-    estimate: boolean,
-    badge: number,
-  ) {
-    const color = marker(p, kits);
-    const contrast = ink(color);
-    const active = !estimate && p.id === selected?.id;
-    const pad = size;
-    const w = p.w + pad * 2,
-      h = p.h + pad * 2;
-    const shirt = estimate ? undefined : confirmed(reviews, p.id, ms);
-    const code = p.team && !p.color && kits.source ? kits[p.team].label : null;
-    const label = shirt != null ? "#" + shirt : active ? "T" + p.id : code;
-    const compact = !!code && !active && shirt == null;
-    const labelSize = compact ? size * 0.65 : size;
-    const offset = (label ? 14 : 7) * labelSize;
-    return (
-      <g
-        key={estimate ? "estimate-" + p.id : p.id}
-        pointerEvents="none"
-        data-track={estimate ? undefined : p.id}
-        data-kit={p.team ?? "unknown"}
-        style={{ color }}
-        data-other={!!p.color}
-        opacity={active ? 1 : (p.opacity ?? 1) * (estimate ? 0.85 : 1)}
-        transform={`translate(${p.x - pad} ${p.y - pad})`}
-      >
-        <rect
-          className={estimate ? "vision-estimate" : "vision-outline"}
-          strokeDasharray={estimate ? "3 2" : undefined}
-          width={w}
-          height={h}
-          stroke="currentColor"
-          strokeWidth={active ? 2 : 1}
-          opacity={active ? 1 : 0.78}
-          vectorEffect="non-scaling-stroke"
-        />
-        <g
-          transform={`translate(${w / 2} ${p.y > 30 * size ? -offset : h + offset}) scale(${labelSize})`}
-          opacity={compact ? badge : 1}
-          fill="currentColor"
-          stroke={contrast}
-        >
-          {label && (
-            <g className={compact ? "vision-team-label" : undefined}>
-              <rect
-                x={compact ? -20 : -30}
-                y="-10"
-                width={compact ? 40 : 60}
-                height="20"
-                rx={compact ? 2 : 4}
-                stroke={active ? "white" : "none"}
-              />
-              <text
-                x={compact ? 0 : 6}
-                y="5"
-                fontSize="14"
-                fontWeight="700"
-                textAnchor="middle"
-                fill={contrast}
-                stroke="none"
-              >
-                {label}
-              </text>
-            </g>
-          )}
-          <g
-            className={compact ? "vision-team-symbol" : undefined}
-            transform={label && !compact ? "translate(-21 0)" : undefined}
-            fill={label && !compact ? contrast : "currentColor"}
-          >
-            {!p.color && p.team === "A" ? (
-              <circle r="4.5" />
-            ) : (
-              <rect
-                x="-4"
-                y="-4"
-                width="8"
-                height="8"
-                rx="1"
-                transform={p.team && !p.color ? undefined : "rotate(45)"}
-              />
-            )}
-          </g>
-        </g>
-      </g>
-    );
-  }
+  const players = new Map(frame.players.map((p) => [p.id, p]));
+  const labels = scale
+    ? pills(frame.players, kits, {
+        width,
+        unit: 1 / scale,
+        compact: screen.width < 710,
+        selected: selected?.id,
+        shirt: (id) => confirmed(reviews, id, frame.ms),
+        badge: (p) => p.badge ?? badgeOpacity(p, frame.players, size),
+      })
+    : [];
+  const alpha = (p: Detection) =>
+    p.id === selected?.id ? 1 : (p.opacity ?? 1);
+  const style = (p: Detection) => ({ color: marker(p, kits) });
   return (
     <svg
+      ref={measure}
       className="vision-overlay"
       viewBox={`0 0 ${width} ${height}`}
       aria-hidden="true"
     >
-      {estimates.map((p) => box(p, true, p.badge ?? 1))}
-      {frame.players.map((p) =>
-        box(p, false, p.badge ?? badgeOpacity(p, frame.players, size)),
-      )}
+      {frame.players.map((p) => (
+        <g
+          key={p.id}
+          data-track={p.id}
+          data-kit={p.team ?? "unknown"}
+          data-other={!!p.color}
+          style={style(p)}
+          opacity={alpha(p)}
+        >
+          <rect
+            className="vision-outline"
+            x={p.x}
+            y={p.y}
+            width={p.w}
+            height={p.h}
+            stroke="currentColor"
+            strokeWidth={p.id === selected?.id ? 2 : 1}
+            vectorEffect="non-scaling-stroke"
+          />
+        </g>
+      ))}
+      {labels.map((label) => {
+        const p = players.get(label.id)!;
+        return (
+          <g
+            key={label.id}
+            className="vision-pill"
+            data-pill={label.id}
+            data-kit={p.team ?? "unknown"}
+            style={style(p)}
+            // Mostly covered pills drop out early so they never read as smudges.
+            opacity={alpha(p) * Math.max(0, (label.opacity - 0.35) / 0.65)}
+          >
+            <rect
+              x={label.x}
+              y={label.y}
+              width={label.w}
+              height={label.h}
+              rx={3 / scale}
+              fill="currentColor"
+              stroke={label.id === selected?.id ? "white" : "none"}
+              vectorEffect="non-scaling-stroke"
+            />
+            <text
+              x={label.x + label.w / 2}
+              y={label.y + label.h / 2}
+              dy="0.35em"
+              fontSize={10 / scale}
+              fill={ink(marker(p, kits))}
+              textAnchor="middle"
+            >
+              {label.text}
+            </text>
+          </g>
+        );
+      })}
       {ball && (
         <g
           className="vision-ball"

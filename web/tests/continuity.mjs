@@ -273,3 +273,33 @@ test("an inconclusive tracklet stays neutral through conflicting local readings"
   assert.ok(frames.every((f) => f.players.length === 1 && !f.players[0].team));
   assert.deepEqual(raw, original);
 });
+
+test("low-confidence recoveries dim gradually without changing their boxes", () => {
+  const raw = seq(30);
+  for (const i of [14, 15]) raw[i].players[0].recovered = true;
+  const { frames } = timeline(raw);
+  const alpha = frames.map((f) => f.players[0].opacity);
+  assert.equal(alpha[2], 1);
+  assert.equal(alpha[14], 0.65);
+  assert.ok(alpha[12] < 1 && alpha[12] > alpha[13] && alpha[13] > 0.65);
+  assert.equal(frames[14].players[0].x, raw[14].players[0].x);
+});
+
+test("a recovered detection keeps its track's voted role", async () => {
+  const { steadyKits } = await import("../app/footage/kits.ts");
+  const consensus = { team: null, color: "#cd7b59", role: "goalkeeper" };
+  const raw = seq(20);
+  for (const f of raw) Object.assign(f.players[0], { team: null, consensus });
+  delete raw[10].players[0].consensus;
+  raw[10].players[0].recovered = true;
+  assert.equal(steadyKits(raw)[10].players[0].consensus.role, "goalkeeper");
+  const view = subject.continuity(raw, raw, () => 1);
+  assert.equal(view.frames[10].players[0].consensus.role, "goalkeeper");
+});
+
+test("an undrawn gap does not dim the measured boxes around it", () => {
+  const { frames, estimates } = timeline(seq(30, [14, 15]));
+  assert.ok(estimates[14].length);
+  assert.equal(frames[13].players[0].opacity, 1);
+  assert.equal(frames[16].players[0].opacity, 1);
+});

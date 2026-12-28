@@ -1,5 +1,30 @@
 # MatchLens V2.5 development handoff
 
+## Broadcast overlay cleanup
+
+Rendering only. CV code, tracking data and measured rectangles are
+unchanged.
+
+- Outlines are the measured box with a constant 1 px screen stroke (2 px
+  when selected). Corner padding and the circle, square and diamond glyphs
+  are gone.
+- Pills are sized in screen pixels. Priority is selected, confirmed number,
+  GK/REF, then club code. Covered pills fade out. Below 710 px of player
+  width the club codes are hidden.
+- Officials and unsupported tracks are grey. A swatch with any official
+  vote is grey on every track, unless a track is voted goalkeeper. Other
+  measured distinct shirts keep their colour. The local broadcast has no
+  verified goalkeeper role, so it never shows GK.
+- The video no longer draws dashed gap estimates (10 on the local clip).
+  `continuity()` still computes them for the tracking ledger. The pitch
+  map keeps its shapes.
+- Recovered low-confidence samples dim to 65% with a 125 ms ramp.
+
+Open: README and VISUAL-STANDARD still describe dashed estimates and the
+diamond on the video. Dark swatches are faint on grass. Official votes come
+and go between tracks, so the REF pill can too. Detector misses and merged
+bodies are unchanged.
+
 ## 6B.5 · Offline tracking and kit evidence
 
 **Continuity gate failed.** Compared with `5b58ee8`, the default overlay

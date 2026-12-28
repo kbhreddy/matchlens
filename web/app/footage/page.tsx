@@ -17,7 +17,13 @@ import {
 } from "lucide-react";
 import { continuity } from "./guides";
 import { stabilize } from "./stabilize";
-import { badgeOpacity, legend, steadyKits, type FixtureKits } from "./kits";
+import {
+  badgeOpacity,
+  legend,
+  officialShirts,
+  steadyKits,
+  type FixtureKits,
+} from "./kits";
 import { VideoPlayer } from "./VideoPlayer";
 import { Overlay, VisionReview } from "./VisionReview";
 import { fileIssue, previewEnd, uploadQuery, validStart } from "./upload";
@@ -722,7 +728,10 @@ function Player({ job, report }: { job: Job; report: Report }) {
     );
   }, [ready]);
   const kits = useMemo(
-    () => legend(job.fixture, ready?.palette, ready?.scoreboard, job.synthetic),
+    () => ({
+      ...legend(job.fixture, ready?.palette, ready?.scoreboard, job.synthetic),
+      officials: officialShirts(ready?.frames ?? []),
+    }),
     [job.fixture, job.synthetic, ready],
   );
   const { frame, index } = sampleAt(ready?.frames ?? [], ms);
@@ -815,7 +824,6 @@ function Player({ job, report }: { job: Job; report: Report }) {
               <Overlay
                 {...selection}
                 frame={shown}
-                estimates={rawBoxes ? [] : (timeline?.estimates[index] ?? [])}
                 width={ready.width}
                 height={ready.height}
               />
@@ -871,7 +879,7 @@ function Player({ job, report }: { job: Job; report: Report }) {
               {job.synthetic ? "" : "Detections may include officials. "}
               {rawBoxes
                 ? "Showing every detection without smoothing."
-                : "Brief detections are filtered. Dashed boxes are estimates."}{" "}
+                : "Brief detections are filtered. Gaps stay empty."}{" "}
               Focus the player and press F for fullscreen.
             </p>
           </>
