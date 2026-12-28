@@ -1,6 +1,60 @@
 # MatchLens V2.5 development handoff
 
-## 6B.1 overlay refinement · development checkpoint
+## 6B.2 · Player tracking checkpoint
+
+Based on `49f2e9b`. The focus is player continuity. The [visual standard](docs/VISUAL-STANDARD.md)
+includes synthetic desktop and phone screenshots. Use a fresh upload to
+run the new association code. Check **Show raw detections** for omissions.
+
+- The worker estimates common image motion from compatible person boxes,
+  rebases recent track memory and penalizes stale and poorly sized matches.
+  This is a heuristic. Coordinated runs can look like camera movement.
+- The player confirms sustained tracks before drawing them, smooths label
+  clearance using neighbouring timestamps and uses thin outlines. Short
+  bridges require consistent anchors and stay out of the pitch map,
+  selection and statistics. No trajectory crosses a flagged cut or gap.
+- Two specialists covered association and overlay rendering. Claude Opus
+  5.5 reviewed the scoped code. Fixed fast-pan suppression, bounded
+  repeat fades and replaced repeated label scans with a linear cursor.
+  Chrome and Playwright WebKit verified clicks through the separate SVG
+  hit layer. A focused test now guards against an official crossing a
+  player and recolouring the earlier track.
+
+### Evidence and limitations
+
+One authorized 49.058 s recording, reprocessed from source. The 1,820
+timestamps and 25,151 measured person rectangles match 6B.1. Of those
+rectangles, 24,535 appear in the default view and 616 are filtered.
+The overlay adds 179 dashed estimates. Raw short interruptions fell from
+464 to 397. Including display filtering and estimates they fell from
+456 to 78 (83%, below the proposed 95% reduction). Count a short
+interruption when a displayed ID returns within 100 ms of the first
+missing sample in the same shot. Reset at a cut, flagged gap or empty
+source frame. Isolated single-sample appearances fell from 216 to zero
+on this timeline. These counts cannot establish identity or visual parity.
+
+Of 48 matched outfield detections on four hand-labelled frames, 45 showed
+the expected kit, one was unknown, one showed another colour and one was
+filtered. Previously 46 showed the expected kit. Both keeper samples had
+distinct swatches. Check the opening pan, merged bodies near 22 s, the
+filtered detection around 24.008 s and the touchline around 38–40 s.
+People were detected in 1,630 frames. Ball and calibration were unavailable.
+
+332 Python tests, 94 web tests, five release fixtures, Ruff, Pyright,
+TypeScript, production build, Chrome and Playwright WebKit passed. Checked
+five layout widths, wrapper fullscreen, window fallback, both Bundesliga
+halves and the synthetic import flow. Full-speed browser playback sampled
+1,460 distinct timestamps with no stale marks or disagreement with the
+prepared display IDs and team codes. The recording is a browser capture.
+The fictional demo and two 4 s and 7 s synthetic variants exercising
+perspective, dim light, panning and occlusion use a separate detector.
+
+**Next** — validate player identity during overlaps on four additional
+permitted broadcasts. Recheck omitted players and compare alternative
+trackers before any production claim. Physical phones, native Safari and
+full-match footage remain unverified. No subsequent batch started.
+
+## 6B.1 overlay refinement · previous checkpoint
 
 Base `bb3586d` on `codex/v2.5-tactical-studio`. Keep the private reference
 and all broadcast captures local. See [the standard and synthetic proof](docs/VISUAL-STANDARD.md).

@@ -20,7 +20,16 @@ async function checkFullscreen(page) {
         sample?.textContent.startsWith(s * 1000 + " ms")
       );
     }, seconds);
-    await overlay.locator("[data-track] path").first().waitFor();
+    const tracks = overlay.locator("[data-track]");
+    await tracks.first().waitFor();
+    assert.equal(await tracks.locator("path").count(), 0, "No corner brackets");
+    assert.equal(
+      await tracks
+        .locator('rect.vision-outline[vector-effect="non-scaling-stroke"]')
+        .count(),
+      await tracks.count(),
+      "One thin outline per visible player",
+    );
     // Compare the projected SVG corners with the picture inside any letterboxing.
     const error = await overlay.evaluate((svg) => {
       const v = svg.parentElement.querySelector("video");
@@ -246,6 +255,15 @@ async function checkFullscreen(page) {
     assert.ok((await page.locator(".vision-map [data-track]").count()) >= 20);
     await page.getByRole("heading", { name: "Frame coverage" }).waitFor();
     assert.equal(await page.locator(".vision-overlay .vision-ball").count(), 1);
+    const raw = page.getByRole("checkbox", { name: "Show raw detections" });
+    await raw.check();
+    assert.equal(await page.locator(".vision-estimate").count(), 0);
+    const measured = page.locator(".vision-overlay [data-track]").first();
+    const id = await measured.getAttribute("data-track");
+    await page.locator(".vision-hit rect").first().click();
+    assert.equal(await page.getByLabel("Player track").inputValue(), id);
+    await page.getByLabel("Player track").selectOption({ index: 0 });
+    await raw.uncheck();
     await button("Overlay").click();
     assert.equal(await page.locator(".vision-overlay").count(), 0);
     await button("Overlay").click();

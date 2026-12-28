@@ -24,7 +24,7 @@ TypeScript over FastAPI). The Python desktop Studio stays the reference for
 tactical accuracy. Keep the V2 CLI and JSON contracts stable and apply the
 [Big Five requirement](PROJECT_PLAN.md#permanent-competition-scope) throughout.
 
-Through 6B.1, upload and analysis work locally. One permitted highlights
+Through 6B.2, upload and analysis work locally. One permitted highlights
 recording exercised the complete upload flow. The detector missed the ball
 and the mapper never calibrated. Each new batch needs approval.
 
@@ -38,7 +38,9 @@ and the mapper never calibrated. Each new batch needs approval.
 | 6A · Built locally | Local broadcast import, background processing and optional API-Football fixture lookup. | Synthetic preview and timestamps verified. Repeat with one permitted real clip and check live provider access. |
 | 6B · Prototype built locally | Detect and track players and ball, calibrate the camera and review shirt numbers. | Measure detection errors, track switches, pitch error and identity coverage against manual labels. |
 | 6B.1 · Built locally | Upload and optimize a recording, then analyze automatically. | Original large MOV tested. Four hand-labelled samples and detection limitations recorded in HANDOFF.md. |
-| 6B.2 · Proposed | Improve small-ball detection, partial-view pitch calibration and player association. | Score on separate clips with manual labels. Measure errors during pans, occlusion and cuts. |
+| 6B.2 · Player tracking checkpoint | Camera motion compensation, stable outlines, bounded gap estimates and raw inspection. | Short display gaps fell 83% on one recording. The 95% target and five independent broadcasts remain open. |
+| 6B.3 · Proposed | Improve small-ball detection and partial-view calibration. | Test occlusion, pitch landmarks, restarts and cuts on independent footage. |
+| 6B.4 · Proposed | Verify player identities and kit recognition. | Validate numbers and teams against manual labels. Keep ambiguous identities unknown. |
 | 6C | Connect footage to synchronized broadcast, tactical and split views. Plan export separately. | Check pass pairs, movement estimates, coverage and overlay timing against the source and independent annotations. |
 | 7 | PostgreSQL, Docker and private beta preparation. | Same query results on both databases. Images exclude private data. |
 

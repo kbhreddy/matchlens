@@ -525,8 +525,12 @@ timeout frees the worker for another job. Analysis expires with the preview.
   decline fullscreen, the player fills the window. Press **Escape** or
   choose **Exit fullscreen** to return. With the video focused, Space
   pauses or plays and the left and right arrows skip five seconds.
-  A dashed box is a display estimate over a gap of at most 100 ms. It
-  needs two observations on each side and cannot be selected or counted.
+  The default view filters appearances shorter than 90 ms or three
+  observations. It fades boxes at entry and exit. Choose **Show raw
+  detections** to inspect every observation at its measured position.
+  A dashed outline is a display estimate between observations at most
+  180 ms apart. It needs stable support on each side, more for weak
+  readings. Estimates cannot be selected or counted.
   Unsupported intervals and missing balls stay blank. Scores measure detector
   confidence or visual fit. They do not tell you how often the system
   is correct.
@@ -552,7 +556,7 @@ timeout frees the worker for another job. Analysis expires with the preview.
   changes and occlusion can cause errors. Completed previews keep their
   original analysis. Upload again to apply a changed detector.
 
-See the [6B.1 overlay examples and verification limits](docs/VISUAL-STANDARD.md#6b1-overlay-refinement).
+See the [6B.2 tracking examples and verification limits](docs/VISUAL-STANDARD.md#6b2-player-tracking).
 For the synthetic benchmark, run the following in an activated Python
 environment. This uses a fresh temporary directory for the fictional video.
 

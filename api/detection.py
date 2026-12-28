@@ -295,25 +295,72 @@ class Kits:
         self.support = current
 
 
+def _pan(last, players, ms):
+    """Consensus camera translation from independent shirt matches in the previous sample."""
+    if min(len(last), len(players)) < 4:
+        return 0.0, 0.0
+    recent = max(row[0] for row in last.values())
+    anchors = [row for row in last.values() if row[0] == recent]
+    if len(anchors) < 4 or ms - recent > 150:
+        return 0.0, 0.0
+    # Only accept a large displacement if several people agree. Nearby
+    # duplicates cannot contribute multiple votes for the same player.
+    votes = []
+    for i, (_, x, y, _, _, team, h) in enumerate(anchors):
+        for j, p in enumerate(players):
+            if team and p["team"] and team != p["team"]:
+                continue
+            dx, dy = p["x"] + p.get("w", 0) / 2 - x, p["y"] - y
+            if 0.75 < p["h"] / h < 1.35 and hypot(dx, dy) < h:
+                votes.append((dx, dy, i, j, h))
+    minimum = max(4, (len(anchors) + 1) // 2)
+    if len(votes) < minimum:
+        return 0.0, 0.0
+    # Sample a bounded number of hypotheses even on crowded frames.
+    best = []
+    for dx, dy, *_ in votes[::1 + len(votes) // 24]:
+        seen, used, group = set(), set(), []
+        for x, y, i, j, h in votes:
+            if i not in seen and j not in used and hypot(x - dx, y - dy) <= max(4, h * 0.14):
+                seen.add(i)
+                used.add(j)
+                group.append((x, y))
+        if len(group) > len(best):
+            best = group
+    if len(best) < minimum:
+        return 0.0, 0.0
+    return tuple(float(v) for v in np.median(best, axis=0))
+
+
 class Tracks:
-    """One-to-one association with short velocity memory. Never emit a prediction."""
+    """One-to-one association in moving camera coordinates. Never emit a prediction."""
 
     def __init__(self):
         self.last = {}
         self.counter = 0
 
     def update(self, players, ms):
-        self.last = {i: row for i, row in self.last.items() if ms - row[0] <= 400}
+        self.last = {i: row for i, row in self.last.items() if 0 < ms - row[0] <= 400}
+        pan_x, pan_y = _pan(self.last, players, ms)
+        # Rebase even unmatched memories, without extending their lifetime.
+        recent = max((row[0] for row in self.last.values()), default=ms)
+        self.last = {i: (t, x + pan_x, y + pan_y, vx, vy, team, h)
+                     for i, (t, x, y, vx, vy, team, h) in self.last.items()}
         choices = []
         for j, p in enumerate(players):
+            cx = p["x"] + p.get("w", 0) / 2
             for i, (t, x, y, vx, vy, team, height) in self.last.items():
-                if (team and p["team"] and p["team"] != team) or not 0.5 < p["h"] / height < 2:
+                ratio = p["h"] / height
+                if (team and p["team"] and p["team"] != team) or not 0.55 < ratio < 1.8:
                     continue
                 dt = ms - t
-                d = hypot(p["x"] - x - vx * dt, p["y"] - y - vy * dt)
-                radius = max(6, height * (0.36 + 0.002 * dt))
+                horizon = min(120, dt)
+                d = hypot(cx - x - vx * horizon, p["y"] - y - vy * horizon)
+                radius = max(6, min(p["h"], height) * (0.4 + 0.0015 * dt))
                 if d <= radius:
-                    choices.append((d / radius, j, i))
+                    age = 0 if t == recent else 0.22 + (recent - t) / 800
+                    size = 0.5 * abs(height - p["h"]) / max(height, p["h"])
+                    choices.append((d / radius + age + size, j, i))
         used = set()
         for _, j, i in sorted(choices):
             if i not in used and "id" not in players[j]:
@@ -322,12 +369,16 @@ class Tracks:
         for p in players:
             vx = vy = 0.0
             team = p["team"]
+            cx = p["x"] + p.get("w", 0) / 2
             if "id" not in p:
                 self.counter += 1
                 p["id"] = self.counter
             else:
                 t, x, y, dx, dy, old, _ = self.last[p["id"]]
-                vx = 0.6 * dx + 0.4 * (p["x"] - x) / (ms - t)
-                vy = 0.6 * dy + 0.4 * (p["y"] - y) / (ms - t)
+                # Sub-frame jitter on irregularly spaced samples can otherwise
+                # produce an implausible velocity and a new ID on the next sample.
+                dt = max(ms - t, 25)
+                vx = 0.6 * dx + 0.4 * (cx - x) / dt
+                vy = 0.6 * dy + 0.4 * (p["y"] - y) / dt
                 team = team or old
-            self.last[p["id"]] = (ms, p["x"], p["y"], vx, vy, team, p["h"])
+            self.last[p["id"]] = (ms, cx, p["y"], vx, vy, team, p["h"])

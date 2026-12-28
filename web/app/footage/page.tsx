@@ -15,9 +15,9 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { guides } from "./guides";
+import { continuity } from "./guides";
 import { stabilize } from "./stabilize";
-import { legend, steadyKits, type FixtureKits } from "./kits";
+import { badgeOpacity, legend, steadyKits, type FixtureKits } from "./kits";
 import { VideoPlayer } from "./VideoPlayer";
 import { Overlay, VisionReview } from "./VisionReview";
 import { fileIssue, previewEnd, uploadQuery, validStart } from "./upload";
@@ -711,11 +711,16 @@ function Player({ job, report }: { job: Job; report: Report }) {
     if (ready && video.current)
       return watchPresentation(video.current, setMs, ready.frames);
   }, [ready]);
-  const display = useMemo(
-    () => (ready ? steadyKits(stabilize(ready.frames)) : []),
-    [ready],
-  );
-  const estimates = useMemo(() => guides(ready?.frames ?? []), [ready]);
+  const [rawBoxes, setRawBoxes] = useState(false);
+  const timeline = useMemo(() => {
+    if (!ready) return null;
+    const size = Math.min(ready.width, ready.height) / 540;
+    return continuity(
+      ready.frames,
+      steadyKits(stabilize(ready.frames)),
+      (p, others) => badgeOpacity(p, others, size),
+    );
+  }, [ready]);
   const kits = useMemo(
     () => legend(job.fixture, ready?.palette, ready?.scoreboard, job.synthetic),
     [job.fixture, job.synthetic, ready],
@@ -729,7 +734,7 @@ function Player({ job, report }: { job: Job; report: Report }) {
   }
   const selection = {
     kits,
-    frame: display[index] ?? null,
+    frame,
     pick,
     reviews,
     selected:
@@ -740,6 +745,18 @@ function Player({ job, report }: { job: Job; report: Report }) {
         ? selected
         : null,
   };
+  // Keep review selections visible even on a brief, filtered detection.
+  let shown = rawBoxes ? frame : (timeline?.frames[index] ?? null);
+  if (
+    shown &&
+    selection.selected &&
+    !shown.players.some((p) => p.id === selection.selected?.id)
+  ) {
+    const reviewed = frame?.players.find(
+      (p) => p.id === selection.selected?.id,
+    );
+    if (reviewed) shown = { ...shown, players: [...shown.players, reviewed] };
+  }
   const [failed, setFailed] = useState(false);
 
   return (
@@ -797,7 +814,8 @@ function Player({ job, report }: { job: Job; report: Report }) {
             !failed && (
               <Overlay
                 {...selection}
-                estimates={estimates[index]}
+                frame={shown}
+                estimates={rawBoxes ? [] : (timeline?.estimates[index] ?? [])}
                 width={ready.width}
                 height={ready.height}
               />
@@ -838,13 +856,23 @@ function Player({ job, report }: { job: Job; report: Report }) {
                 </strong>
               )}
             </div>
+            <label className="clip-check clip-analysis">
+              <input
+                type="checkbox"
+                checked={rawBoxes}
+                onChange={(e) => setRawBoxes(e.target.checked)}
+              />
+              Show raw detections
+            </label>
             <Coverage frames={ready.frames} />
             <p>
               {ready.method} · Each count shows frames with at least one
               observation.{" "}
               {job.synthetic ? "" : "Detections may include officials. "}
-              Dashed boxes mark brief estimates. Focus the player and press F
-              for fullscreen.
+              {rawBoxes
+                ? "Showing every detection without smoothing."
+                : "Brief detections are filtered. Dashed boxes are estimates."}{" "}
+              Focus the player and press F for fullscreen.
             </p>
           </>
         ) : (

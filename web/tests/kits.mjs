@@ -163,3 +163,25 @@ test("a sudden team reading after another shirt needs corroboration", async () =
   frames[3].cut = true;
   assert.equal(steadyKits(frames)[3].players[0].team, "B");
 });
+
+test("an official crossing cannot recolour a player's earlier run", async () => {
+  const { steadyKits } = await import("../app/footage/kits.ts");
+  const frames = Array.from({ length: 45 }, (_, i) => ({
+    ms: i * 30,
+    players: [
+      {
+        id: 4,
+        x: i,
+        y: 10,
+        h: 50,
+        w: 18,
+        team: i < 9 ? "A" : null,
+        color: i >= 13 ? "#efee13" : undefined,
+      },
+    ],
+  }));
+  const stable = steadyKits(frames);
+  assert.equal(stable[5].players[0].color, undefined);
+  assert.equal(stable[5].players[0].team, "A");
+  assert.equal(stable[18].players[0].color, "#efee13");
+});

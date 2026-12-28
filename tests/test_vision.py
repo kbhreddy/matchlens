@@ -214,6 +214,45 @@ class Observations(unittest.TestCase):
         self.assertEqual(update(250, 45), [1])
         self.assertEqual(update(700, 45, 46), [3, 4])
 
+    def test_shared_pan_recovers_player_without_inventing_a_missing_box(self):
+        tracks = Tracks()
+
+        def frame(ms, shift, count):
+            people = [dict(x=40 + i * 76 + shift, y=23 + i * 5, w=16, h=40,
+                           team="A" if i % 2 else "B") for i in range(count)]
+            original = [dict(p) for p in people]
+            tracks.update(people, ms)
+            ids = [p.pop("id") for p in people]
+            self.assertEqual(people, original)
+            return ids
+
+        ids = frame(0, 0, 6)
+        self.assertEqual(frame(33, 22, 5), ids[:5])
+        self.assertEqual(frame(66, 44, 6), ids)
+        tracks.last.clear()
+        self.assertTrue(set(frame(99, 66, 6)).isdisjoint(ids))
+
+    def test_fresh_box_takes_precedence_over_stale_neighbour_and_respects_team(self):
+        tracks = Tracks()
+
+        def frame(ms, *rows):
+            people = [dict(x=x, y=20, w=16, h=40, team=side) for x, side in rows]
+            tracks.update(people, ms)
+            return [p["id"] for p in people]
+
+        self.assertEqual(frame(0, (20, "A"), (36, "A")), [1, 2])
+        self.assertEqual(frame(40, (26, "A")), [1])
+        self.assertEqual(frame(80, (32, "A")), [1])
+        self.assertEqual(frame(120, (36, "A")), [1])
+        self.assertEqual(frame(160, (38, "B")), [3])
+
+    def test_width_change_keeps_shirt_centred(self):
+        tracks = Tracks()
+        for ms, x, w in [(0, 80, 10), (33, 62, 46), (66, 80, 10)]:
+            people = [dict(x=x, y=23, w=w, h=36, team="A")]
+            tracks.update(people, ms)
+            self.assertEqual(people[0]["id"], 1)
+
     def test_scene_resets_and_missing_ball(self):
         field = np.full((180, 400, 3), [30, 120, 40], np.uint8)
         detector = Mock()

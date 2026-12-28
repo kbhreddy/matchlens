@@ -52,6 +52,22 @@ context, camera-cut resets and one timeline. Revalidate seams, processing
 recovery and memory limits before claiming 90-minute support. URL ingestion
 needs a supported, authorized source with the same rights and league checks.
 
+## 6B.2 player tracking
+
+Thin player outlines and small badges leave more of the match visible.
+Choose **Show raw detections** under the player to compare a paused frame.
+It bypasses display smoothing, estimates and the minimum duration filter.
+In either view, the player selector, review and coverage use observations.
+The screenshot shows fictional teams at 00:05. See the [phone layout](proof/6b2-phone.png).
+
+![Liquid Glass footage player with fine outlines, tactical map and raw inspection control](proof/6b2-overlay.png)
+
+The browser evaluates both sides of a short dropout before showing a
+dashed estimate. Camera cuts, timing discontinuities, conflicting shirts
+and nearby competing detections can prevent a bridge. Inspect full-speed
+motion alongside raw detections. Filtering reduces flashing at the cost
+of hiding some real observations. Track both outcomes in the handoff.
+
 ## 6B.1 overlay refinement
 
 The footage player now stabilizes measured boxes for display, fades team

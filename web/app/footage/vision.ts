@@ -1,4 +1,6 @@
 export type Detection = {
+  opacity?: number;
+  badge?: number;
   id: number;
   x: number;
   y: number;

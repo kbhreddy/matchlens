@@ -195,13 +195,17 @@ export function steadyKits(frames: Frame[]): Frame[] {
     last: Detection;
     members: Detection[];
     votes: Map<string, number>;
+    overlap: Set<string>;
   };
   const runs = new Map<number, Run>();
-  function finish({ votes, members }: Run) {
+  function finish({ votes, members, overlap }: Run) {
     const winner = [...votes].find(
       ([, n]) => n >= 5 && n >= members.length * 0.65,
     );
-    if (!winner) return;
+    // A different person can inherit a track during a crossing. A third
+    // colour can override team readings only if the detector actually
+    // observed that team and that alternate swatch together.
+    if (!winner || !overlap.has(winner[0])) return;
     for (const p of members) if (!p.color && p.team) p.color = winner[0];
   }
   for (const [i, f] of frames.entries()) {
@@ -223,7 +227,13 @@ export function steadyKits(frames: Frame[]): Frame[] {
         run = undefined;
       }
       if (!run) {
-        run = { team: null, last: p, members: [], votes: new Map() };
+        run = {
+          team: null,
+          last: p,
+          members: [],
+          votes: new Map(),
+          overlap: new Set(),
+        };
         runs.set(p.id, run);
       }
       const copy = { ...display[i].players[j] };
@@ -231,6 +241,7 @@ export function steadyKits(frames: Frame[]): Frame[] {
       run.members.push(copy);
       run.team = p.team ?? run.team;
       run.last = p;
+      if (p.team && p.color) run.overlap.add(p.color);
       if (p.color) run.votes.set(p.color, (run.votes.get(p.color) ?? 0) + 1);
     }
     for (const [id, run] of runs)

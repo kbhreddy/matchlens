@@ -2,13 +2,21 @@ import type { Detection, Frame } from "./vision";
 
 // A dashed, non-interactive guide is never a track, a pitch point, or an
 // input to shirt review. Require two stable observations on each side.
-type Guide = Pick<Detection, "id" | "x" | "y" | "w" | "h" | "team" | "color">;
+type Guide = Pick<
+  Detection,
+  "id" | "x" | "y" | "w" | "h" | "team" | "color" | "opacity" | "badge"
+>;
 export function guides(frames: Frame[]): Guide[][] {
   const result = frames.map(() => [] as Guide[]);
   const last = new Map<number, number>();
   for (let i = 0; i < frames.length; i++) {
     const f = frames[i];
-    if (f.cut || f.gap || (i && f.ms <= frames[i - 1].ms)) last.clear();
+    if (
+      f.cut ||
+      f.gap ||
+      (i && (f.ms <= frames[i - 1].ms || f.ms - frames[i - 1].ms > 150))
+    )
+      last.clear();
     for (const p of f.players) {
       const j = last.get(p.id);
       last.set(p.id, i);
@@ -18,7 +26,7 @@ export function guides(frames: Frame[]): Guide[][] {
         b = frames[i + 1],
         dt = f.ms - a.ms;
       if (
-        dt > 100 ||
+        dt > 180 ||
         dt <= 0 ||
         a.cut ||
         a.gap ||
@@ -31,10 +39,12 @@ export function guides(frames: Frame[]): Guide[][] {
       const l = a.players.find((t) => t.id === p.id)!;
       const before = frames[j - 1].players.find((t) => t.id === p.id);
       const after = b.players.find((t) => t.id === p.id);
-      if (!before || !after || (!p.team && !p.color)) continue;
+      if (!before || !after) continue;
+      const neutral = !p.team && !p.color;
+      if (neutral && dt > 100) continue;
       if (
         [before, after, l, p].some(
-          (t) => t.team !== p.team || t.color !== p.color || t.score < 0.4,
+          (t) => t.team !== p.team || t.color !== p.color || t.score < 0.28,
         )
       )
         continue;
@@ -52,12 +62,52 @@ export function guides(frames: Frame[]): Guide[][] {
         b.ms <= f.ms
       )
         continue;
+      // Small, distant figures often score just above the detector floor.
+      // Accept weaker scores only with longer, uninterrupted shirt support.
+      if (neutral || [before, after, l, p].some((t) => t.score < 0.4)) {
+        function supported(edge: number, step: number) {
+          let last = frames[edge].players.find((t) => t.id === p.id)!;
+          for (let offset = 1; offset <= 2; offset++) {
+            const index = edge + step * offset;
+            const boundary = frames[Math.max(index, index - step)];
+            const sample = frames[index]?.players.find((t) => t.id === p.id);
+            if (
+              !sample ||
+              boundary.cut ||
+              boundary.gap ||
+              sample.team !== p.team ||
+              sample.color !== p.color ||
+              sample.score < (neutral ? 0.4 : 0.28) ||
+              !stable(last, sample) ||
+              boundary.ms <= frames[Math.max(index, index - step) - 1].ms ||
+              Math.abs(frames[index].ms - frames[edge].ms) > 160
+            )
+              return false;
+            last = sample;
+          }
+          return true;
+        }
+        if (!supported(j, -1) || !supported(i, 1)) continue;
+      }
       const scale = Math.min(l.h, p.h);
       if (
         Math.max(l.h, p.h) > 1.25 * scale ||
         Math.hypot(l.x - p.x, l.y - p.y) > scale * 0.68
       )
         continue;
+      // Longer bridges also need a consistent travel direction. An abrupt
+      // reversal could be another person entering the same area.
+      if (dt > 100) {
+        const dx = (p.x - l.x) / dt,
+          dy = (p.y - l.y) / dt;
+        const error = (q: Detection, edge: Detection, elapsed: number) =>
+          Math.hypot(q.x - edge.x - dx * elapsed, q.y - edge.y - dy * elapsed);
+        if (
+          error(before, l, frames[j - 1].ms - a.ms) > scale * 0.25 ||
+          error(after, p, b.ms - f.ms) > scale * 0.25
+        )
+          continue;
+      }
       const bridge: Guide[] = [];
       for (let k = j + 1; k < i; k++) {
         const t = (frames[k].ms - a.ms) / dt;
@@ -71,8 +121,8 @@ export function guides(frames: Frame[]): Guide[][] {
         if (
           frames[k].players.some(
             (q) =>
-              Math.abs(x + w / 2 - q.x - q.w / 2) < w * 0.8 &&
-              Math.abs(y - q.y) < h * 0.6,
+              Math.abs(x + w / 2 - q.x - q.w / 2) < Math.max(q.w, w) * 0.65 &&
+              Math.abs(y + h / 2 - q.y - q.h / 2) < Math.max(h, q.h) * 0.48,
           )
         )
           break;
@@ -94,4 +144,148 @@ export function guides(frames: Frame[]): Guide[][] {
         ),
     ),
   );
+}
+
+// Work once on the full timeline, never on wall time. Seeking and reverse
+// inspection must give the same result as uninterrupted playback.
+export function continuity(
+  raw: Frame[],
+  styled: Frame[],
+  clearance: (p: Detection, others: Detection[]) => number,
+) {
+  const estimates = guides(raw);
+  const frames = styled.map((f) => ({
+    ...f,
+    players: f.players.map((p) => ({ ...p })),
+  }));
+  type Point = { i: number; box: Guide; observed: boolean; clear: number };
+  const active = new Map<number, Point[]>();
+  const previous = new Map<number, { points: Point[]; enters: boolean }>();
+  function finish(run: Point[]) {
+    const first = run[0].i,
+      last = run[run.length - 1].i;
+    const start = frames[first].ms,
+      end = frames[last].ms;
+    const confirmed =
+      end - start >= 90 && run.filter((p) => p.observed).length >= 3;
+    if (!confirmed) {
+      for (const { box } of run) box.opacity = 0;
+      return;
+    }
+    // Link opacity envelopes only for two independently confirmed runs.
+    // A missing player is still absent when interpolation is unsafe.
+    const id = run[0].box.id;
+    const earlier = previous.get(id);
+    const prior = earlier?.points;
+    const tail = prior?.at(-1);
+    const resume =
+      tail &&
+      start - frames[tail.i].ms <= 150 &&
+      Math.hypot(run[0].box.x - tail.box.x, run[0].box.y - tail.box.y) <=
+        Math.min(tail.box.h, run[0].box.h) * 0.85 &&
+      run[0].box.team === tail.box.team &&
+      run[0].box.color === tail.box.color;
+    if (prior && resume) {
+      for (let k = prior.length - 1; k >= 0; k--) {
+        const p = prior[k];
+        if (start - frames[p.i].ms > 275) break;
+        // Preserve any fade-in on short tracks.
+        p.box.opacity = earlier?.enters
+          ? Math.min(1, (frames[p.i].ms - frames[prior[0].i].ms + 16) / 125)
+          : 1;
+      }
+    }
+    // Only two-sided raw evidence can fill an uncertain shirt. A track
+    // containing both clubs or a third colour is never given a global kit.
+    const observed = run
+      .filter((p) => p.observed)
+      .map((p) => ({
+        ms: frames[p.i].ms,
+        p: raw[p.i].players.find((q) => q.id === p.box.id)!,
+      }));
+    const teams = new Set(observed.map((o) => o.p.team).filter(Boolean));
+    const agreed =
+      teams.size === 1 &&
+      !observed.some((o) => o.p.color) &&
+      observed.filter((o) => o.p.team).length >= 0.75 * observed.length;
+    const labels = agreed ? observed.filter((o) => o.p.team) : [];
+    let cursor = 0;
+    // Do not fade the whole formation in at kickoff or across a hard cut.
+    const enters =
+      !resume && first > 0 && !frames[first].cut && !frames[first].gap;
+    previous.set(id, { points: run, enters });
+    const next = frames[last + 1];
+    const exits = next && !next.cut && !next.gap;
+    for (const [j, point] of run.entries()) {
+      const { i, box } = point;
+      const ms = frames[i].ms;
+      while (cursor < labels.length && labels[cursor].ms < ms) cursor++;
+      const left = labels[cursor - 1],
+        right = labels[cursor];
+      if (
+        !box.team &&
+        !box.color &&
+        left &&
+        right &&
+        ms - left.ms <= 200 &&
+        right.ms - ms <= 200
+      )
+        box.team = left.p.team;
+      box.opacity = Math.min(
+        1,
+        enters ? (ms - start + 16) / 125 : 1,
+        exits ? (end - ms + 16) / 125 : 1,
+      );
+      // Look ahead to collisions so a badge fades down before contact and
+      // returns gradually. Keep the player itself visible throughout.
+      let alpha = point.clear;
+      for (const step of [-1, 1]) {
+        for (let k = j + step; k >= 0 && k < run.length; k += step) {
+          const dt = Math.abs(frames[run[k].i].ms - ms);
+          if (dt >= 125) break;
+          alpha = Math.min(alpha, run[k].clear + dt / 125);
+        }
+      }
+      box.badge = alpha;
+    }
+  }
+  for (const [i, f] of frames.entries()) {
+    if (
+      f.cut ||
+      f.gap ||
+      (i > 0 && (f.ms <= frames[i - 1].ms || f.ms - frames[i - 1].ms > 150))
+    ) {
+      active.forEach(finish);
+      active.clear();
+      previous.clear();
+    }
+    const add = (box: Guide, observed: boolean, clear: number) => {
+      let run = active.get(box.id);
+      // Association owns identity. A fast pan can move every measured
+      // player by more than a box width without breaking the track.
+      if (!run) {
+        run = [];
+        active.set(box.id, run);
+      }
+      run.push({ i, box, observed, clear });
+    };
+    for (const p of f.players) add(p, true, clearance(p, f.players));
+    for (const p of estimates[i])
+      add(
+        p,
+        false,
+        clearance({ ...p, score: 0, shirt: null, pitch: null }, f.players),
+      );
+    for (const [id, run] of active)
+      if (run.at(-1)!.i !== i) {
+        finish(run);
+        active.delete(id);
+      }
+  }
+  active.forEach(finish);
+  for (const [i, f] of frames.entries()) {
+    f.players = f.players.filter((p) => p.opacity);
+    estimates[i] = estimates[i].filter((p) => p.opacity);
+  }
+  return { frames, estimates };
 }
