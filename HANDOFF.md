@@ -1,5 +1,22 @@
 # MatchLens V2.5 development handoff
 
+## Pause after 6B.2
+
+The GitHub tour features fresh, high-resolution synthetic captures of both
+studios. The development checkout and stable V2 README explain how to try
+the web demo. No new engineering batch has started.
+
+Keep two priorities together in the next approved work.
+
+1. Improve tracking through overlapping players and fast pans. Score
+   missed players and identity changes alongside flashing. Do not satisfy
+   the continuity target by hiding real observations.
+2. Test with first-time viewers on desktop and mobile. Without coaching,
+   can they find a match, run a demo, select a player, interpret the
+   colours and dashed boxes, recover from missing data and return to the
+   match list? Record where they hesitate. Use plain language and keep
+   advanced diagnostics optional.
+
 ## 6B.2 · Player tracking checkpoint
 
 Based on `49f2e9b`. The focus is player continuity. The [visual standard](docs/VISUAL-STANDARD.md)

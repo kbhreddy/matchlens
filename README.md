@@ -1,10 +1,26 @@
-# MatchLens V2
+# MatchLens · Football Intelligence
 
-**Explore the chances and passing connections behind a football scoreline.**
+Follow a player, see how a team creates space and explore the passes that lead to a shot.
 
-Python 3.13 · Standalone command-line application and Python library
+[Try the web demo](#match-centre-on-the-web) · [Analyze a clip](#footage-studio) · [Run the V2 command line](#try-a-match-in-under-a-minute)
 
-MatchLens reads local StatsBomb Open Data files, calculates shot and passing metrics, compares fixtures, and generates optional static reports. No server or API key is required.
+## Tactical Studio
+
+![Tactical Studio showing both teams on the pitch, a selected player and their speed and distance](docs/showcase/studio.png)
+
+**Who has room to receive the ball?** Pause a replay, select a numbered player and check how far away their nearest opponent is. Step forward to see how quickly that space closes.
+
+## Footage Studio
+
+![Footage Studio showing coloured player outlines and the same positions on a pitch map](docs/showcase/footage.png)
+
+**How does the camera view translate to a team shape?** Choose **Run synthetic demo**, then **Analyze footage**. Pause and compare the boxes with the pitch map. Dashed boxes mark estimates. **Show raw detections** reveals exactly what the detector found.
+
+Both screenshots use fictional teams. The web app runs locally on the [development branch](https://github.com/kbhreddy/matchlens/tree/codex/v2.5-tactical-studio). Real footage tracking is experimental. Players can disappear during overlaps, and some camera angles leave the ball or pitch map unavailable.
+
+## MatchLens V2
+
+The stable Python 3.13 command-line tool and library read local StatsBomb Open Data, compare matches and generate shot maps and passing reports. No server or API key is required.
 
 **Competition scope.** MatchLens covers Premier League, La Liga, Bundesliga, Serie A and Ligue 1 matches. The current real event sample covers the Premier League. Tactical Studio supports a Bundesliga replay of Köln vs Bayern München. See the [selection rules](PROJECT_PLAN.md#permanent-competition-scope) and [tracking plan](data/TRACKING.md#bundesliga-demo-priority).
 
