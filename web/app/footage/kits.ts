@@ -150,6 +150,27 @@ export function marker(
   return player.team ? kits[player.team].color : undefined;
 }
 
+export const OVERLAY = {
+  A: "#45efff",
+  B: "#ff6699",
+  keeper: "#ffb347",
+  neutral: "#b6c5d5",
+} as const;
+
+export function overlayColor(
+  player: Pick<Detection, "team" | "color" | "consensus">,
+) {
+  const role = player.consensus?.role;
+  if (role === "goalkeeper") return OVERLAY.keeper;
+  const team = displayTeam(player);
+  return team ? OVERLAY[team] : OVERLAY.neutral;
+}
+
+function displayTeam(player: Pick<Detection, "team" | "color" | "consensus">) {
+  if (player.consensus) return player.consensus.team;
+  return player.color ? null : player.team;
+}
+
 // The same kit can be voted official on one track and left unknown on another.
 export function officialShirts(frames: Frame[]) {
   const colors = new Set<string>();
@@ -395,6 +416,7 @@ export function pills(
     const number = shirt?.(p.id);
     const role = p.consensus?.role;
     const active = p.id === selected;
+    const team = displayTeam(p);
     const text =
       number != null
         ? "#" + number
@@ -404,8 +426,8 @@ export function pills(
             ? "GK"
             : role === "official"
               ? "REF"
-              : !compact && p.team && !p.color && kits.source
-                ? kits[p.team].label
+              : !compact && team && kits.source
+                ? kits[team].label
                 : null;
     if (!text) return [];
     const rank = active

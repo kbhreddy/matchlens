@@ -14,7 +14,7 @@ Follow a player, see how a team creates space and explore the passes that lead t
 
 ![Footage Studio showing coloured player outlines and the same positions on a pitch map](docs/showcase/footage.png)
 
-**How does the camera view translate to a team shape?** Choose **Run synthetic demo**, then **Analyze footage**. Pause and compare the boxes with the pitch map. Dashed boxes mark estimates. **Show raw detections** reveals exactly what the detector found.
+**How does the camera view translate to a team shape?** Choose **Run synthetic demo**, then **Analyze footage**. Pause and compare the boxes with the pitch map. The gold ring follows measured ball detections. **Show raw detections** reveals exactly what the detector found.
 
 Both screenshots use fictional teams. The web app runs locally on the [development branch](https://github.com/kbhreddy/matchlens/tree/codex/v2.5-tactical-studio). Real footage tracking is experimental. Players can disappear during overlaps, and some camera angles leave the ball or pitch map unavailable.
 
@@ -549,10 +549,9 @@ timeout frees the worker for another job. Analysis expires with the preview.
   The default view filters appearances shorter than 90 ms or three
   observations. It fades boxes at entry and exit. Choose **Show raw
   detections** to inspect every observation at its measured position.
-  A dashed outline is a display estimate between observations at most
-  180 ms apart. It needs stable support on each side, more for weak
-  readings. Estimates cannot be selected or counted.
-  Unsupported intervals and missing balls stay blank. Scores measure detector
+  Only measured boxes appear, including separately flagged weak detections
+  supported by observations on both sides. Missing players and balls stay
+  blank. A thin gold ring surrounds a detected ball. Scores measure detector
   confidence or visual fit. They do not tell you how often the system
   is correct.
 - The map estimates foot positions on a nominal 105 × 68 m pitch. It needs
@@ -562,10 +561,11 @@ timeout frees the worker for another job. Analysis expires with the preview.
 - Select a player or choose a visible track. Review a possible shirt reading,
   check the time range in preview milliseconds and choose **Confirm shirt**.
   A correction covers one uninterrupted appearance and clears on reload.
-  Track IDs are temporary. The circle and square use two colours learned
-  from shirts in this clip. A diamond indicates a different shirt, such
-  as a goalkeeper or official, or an uncertain reading. A diamond does
-  not identify a role.
+  Track IDs are temporary. A sustained change of shirt can start a new ID.
+  MatchLens groups shirts in CIELAB and leaves ambiguous readings unassigned.
+  The video and map use cyan for Kit A, pink for Kit B, amber for a supported
+  goalkeeper and slate for officials or uncertain players. The outline
+  colours stay fixed even when both kits are dark.
 - MatchLens checks paired three-letter scoreboard tiles against the chosen
   fixture and compares their colours with both observed shirts. The team
   labels need clear colour evidence. If the scoreboard is unsupported or
@@ -594,6 +594,21 @@ To compare the installed upload model on the same fictional pixels, run
 Remove the temporary benchmark directory when done. These manual benchmark
 files are independent of the automatic preview expiry. See the
 [handoff](HANDOFF.md) for the separate broadcast trial and measured limits.
+
+For a separate offline detector comparison, use a disposable environment
+with `rfdetr==1.14.2`, `torch==2.16.0`, `torchvision==0.29.2` and
+`opencv-python-headless==4.14.0.94`. The benchmark accepts only the pinned
+[RF-DETR Medium COCO weights](https://rfdetr.roboflow.com/latest/learn/pretrained/)
+and uses MPS when available. Keep weights and any raw output in ignored
+`reports/`. Use the same prepared preview for both commands. The first
+uses the normal video environment and the second uses the isolated one.
+The ball count measures frames with raw proposals, including false positives.
+Ball accuracy requires independent labels.
+
+```sh
+PYTHONPATH=. .venv/bin/python tests/benchmark_rfdetr.py "$job"
+python tests/benchmark_rfdetr.py "$job" --weights reports/rf-detr-medium.pth
+```
 
 **Checking a private broadcast.** Frame coverage counts analyzed samples
 with any detection, ball observation or mapped person. A referee may count
@@ -639,7 +654,8 @@ up to 1 GiB with one H.264, HEVC or MPEG-4 video track. Source dimensions
 are limited to 4096 per side and 4096 × 3072 pixels in total. The decoder
 selects up to 3600 frames in a half-open 60-second window, ending early for
 shorter clips. The silent H.264 preview has a longest edge of at most 1280
-pixels. The decoder trims stable dark horizontal borders around an apparent
+pixels. It uses CRF 18 with a 15 Mb/s rate limit and 15 Mb buffer to retain
+moving detail within the file budget. The decoder trims stable dark horizontal borders around an apparent
 16:9 picture when there is sufficient evidence. It retries with the entire
 frame if later frames contradict the crop. The report names the removed
 rows in source coordinates before rotation. This heuristic can miss borders.

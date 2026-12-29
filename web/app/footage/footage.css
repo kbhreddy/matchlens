@@ -689,7 +689,7 @@ body:has(.vision-player.is-expanded) {
   color: #ffcb82;
 }
 .vision-ball {
-  color: #ffeb61;
+  color: #ffda55;
 }
 .vision-coverage {
   margin-top: 18px;
@@ -765,6 +765,10 @@ body:has(.vision-player.is-expanded) {
 .vision-overlay [data-kit],
 .vision-map [data-kit] {
   color: #aab6c0;
+}
+.vision-outline,
+.vision-overlay .vision-ball {
+  filter: drop-shadow(0 0 0.7px #031019);
 }
 .vision-outline {
   stroke-linejoin: miter;

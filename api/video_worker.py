@@ -250,8 +250,17 @@ def _preview(job: Path, source: InputContainer, start: int, *, crop: bool) -> di
     progress = int((job / "progress.txt").read_text())
     final_ticks = 0
     with av.open(job / "preview.mp4", "w", format="mp4") as output:
+        # Preserve moving detail while leaving headroom under the 128 MiB file
+        # limit. At 15 Mb/s a full minute plus one buffer is about 109 MiB.
         target = output.add_stream(
-            "libx264", options={"preset": "veryfast", "crf": "23", "flags": "+frame_duration"}
+            "libx264",
+            options={
+                "preset": "veryfast",
+                "crf": "18",
+                "maxrate": "15000k",
+                "bufsize": "15000k",
+                "flags": "+frame_duration",
+            },
         )
         target.cctx.width, target.cctx.height = width, height
         target.cctx.sample_aspect_ratio = 1
@@ -280,6 +289,9 @@ def _preview(job: Path, source: InputContainer, start: int, *, crop: bool) -> di
         if final_ticks <= 0:
             raise Rejected("decode")
         output.mux(target.encode())
+
+    if (job / "preview.mp4").stat().st_size > MAX_PREVIEW_BYTES:
+        raise Rejected("limit")
 
     # Check the muxed timeline without a second full decode. B-frames are disabled
     # in the preview, so packet order and presentation order must be identical.

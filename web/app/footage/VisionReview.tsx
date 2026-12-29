@@ -1,4 +1,4 @@
-import { badgeOpacity, marker, ink, pills, type Kits } from "./kits";
+import { badgeOpacity, overlayColor, OVERLAY, ink, pills, type Kits } from "./kits";
 import { useCallback, useState, type CSSProperties } from "react";
 import { ChevronDown, Map as MapIcon, Shirt } from "lucide-react";
 import {
@@ -69,7 +69,7 @@ export function Overlay({
     : [];
   const alpha = (p: Detection) =>
     p.id === selected?.id ? 1 : (p.opacity ?? 1);
-  const style = (p: Detection) => ({ color: marker(p, kits) });
+  const style = (p: Detection) => ({ color: overlayColor(p) });
   return (
     <svg
       ref={measure}
@@ -125,7 +125,7 @@ export function Overlay({
               y={label.y + label.h / 2}
               dy="0.35em"
               fontSize={10 / scale}
-              fill={ink(marker(p, kits))}
+              fill={ink(overlayColor(p))}
               textAnchor="middle"
             >
               {label.text}
@@ -134,14 +134,20 @@ export function Overlay({
         );
       })}
       {ball && (
-        <g
+        <circle
           className="vision-ball"
-          transform={`translate(${ball.x} ${ball.y}) scale(${size})`}
-        >
-          <circle r="10" stroke="#071a24" strokeWidth="4" />
-          <circle r="10" stroke="currentColor" strokeWidth="2" />
-          <path d="M-6 -23H6L0 -15Z" fill="currentColor" stroke="#071a24" />
-        </g>
+          cx={ball.x}
+          cy={ball.y}
+          r={Math.max(
+            8 * size,
+            (ball.radius ?? 0) + (scale ? 2 / scale : 0),
+            scale ? 5 / scale : 0,
+          )}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.5}
+          vectorEffect="non-scaling-stroke"
+        />
       )}
       <g className="vision-hit">
         {frame.players.map((p) => (
@@ -172,12 +178,15 @@ export function KitLegend({ kits }: { kits: Kits }) {
           <span
             key={key}
             data-kit={key}
-            style={{ "--swatch": kits[key].color } as CSSProperties}
+            style={{ "--swatch": OVERLAY[key] } as CSSProperties}
           >
             {kits[key].label}
           </span>
         ))}
-      <span data-kit="unknown">Other / unsure</span>
+      <span style={{ "--swatch": OVERLAY.keeper } as CSSProperties}>GK</span>
+      <span data-kit="unknown" style={{ "--swatch": OVERLAY.neutral } as CSSProperties}>
+        REF / unsure
+      </span>
     </div>
   );
 }
@@ -219,7 +228,7 @@ function PitchMap({ frame, selected, pick, kits }: Selection) {
               key={p.id}
               data-track={p.id}
               data-kit={p.team ?? "unknown"}
-              style={{ color: marker(p, kits) }}
+              style={{ color: overlayColor(p) }}
               data-other={!!p.color}
               onClick={() => pick(p.id)}
               transform={`translate(${p.pitch!.join(" ")})`}

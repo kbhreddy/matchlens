@@ -240,18 +240,25 @@ class Kits:
             return None, False
         return np.median(pixels, axis=0), len(pixels) >= grass.size * 0.2
 
+    @staticmethod
+    def neighbours(samples):
+        return np.linalg.norm(samples[:, None] - samples, axis=2) < 55
+
+    @staticmethod
+    def separated(a, b):
+        return np.linalg.norm(a - b) > 98
+
     def learn(self, colours):
         if self.centres is not None or len(colours) < 6:
             return
         samples = np.array(colours, dtype=float)
-        distance = np.linalg.norm(samples[:, None] - samples, axis=2)
-        neighbours = distance < 55
+        neighbours = self.neighbours(samples)
         modes = []
         for i in np.argsort(-neighbours.sum(axis=1)):
             if neighbours[i].sum() < 3:
                 break
             centre = np.median(samples[neighbours[i]], axis=0)
-            if not modes or np.linalg.norm(centre - modes[0]) > 98:
+            if not modes or self.separated(centre, modes[0]):
                 modes.append(centre)
             if len(modes) == 2:
                 # BGR red minus blue orders cool to warm. Break ties by colour.
@@ -261,19 +268,23 @@ class Kits:
     def classify(self, colours, reliable=None):
         if reliable is None:
             reliable = [True] * len(colours)
-        self.learn([c for c, ok in zip(colours, reliable, strict=True) if ok])
+        self.learn([c for c, ok in zip(colours, reliable, strict=True) if ok and c is not None])
         if self.centres is None:
             return [None] * len(colours)
         if not colours:
             return []
         samples = np.array([c if c is not None else [0, 0, 0] for c in colours], dtype=float)
-        delta = samples[:, None] - self.centres
+        return self.match(colours, samples, self.centres)
+
+    @staticmethod
+    def match(colours, samples, centres):
+        delta = samples[:, None] - centres
         # Downweight illumination changes for coloured kits. For black and
         # white kits, brightness itself is important evidence.
-        coloured = np.ptp(self.centres, axis=1) > 35
+        coloured = np.ptp(centres, axis=1) > 35
         delta[:, coloured] -= 0.5 * delta[:, coloured].mean(axis=2, keepdims=True)
         distances = np.linalg.norm(delta, axis=2)
-        hues = self.centres - self.centres.mean(axis=1, keepdims=True)
+        hues = centres - centres.mean(axis=1, keepdims=True)
         observed = samples - samples.mean(axis=1, keepdims=True)
         teams = []
         for i, d in enumerate(distances):
@@ -298,6 +309,59 @@ class Kits:
                 player["team"] = candidate
                 current[track] = (previous, count, last)
         self.support = current
+
+
+def lab(colours):
+    """OpenCV float conversion keeps CIE L* in [0, 100] and signed a*, b*."""
+    bgr = np.asarray(colours, dtype=np.float32).reshape(-1, 1, 3) / 255
+    return cv.cvtColor(bgr, cv.COLOR_BGR2Lab)[:, 0]
+
+
+def distinct_kits(a, b):
+    """Saturation alone cannot distinguish two shades of the same coloured shirt."""
+    ca, cb = np.linalg.norm(a[1:]), np.linalg.norm(b[1:])
+    distance2 = np.sum((a - b) ** 2)
+    if min(ca, cb) >= 10:
+        distance2 -= (ca - cb) ** 2
+    return distance2 >= 10**2
+
+
+def nearest_kit(distances):
+    a, b = distances
+    if min(a, b) > 25 or abs(a - b) < 10:
+        return None
+    return "A" if a < b else "B"
+
+
+class LabKits(Kits):
+    """Separate perceptual shirt evidence from online motion and recovery hints."""
+
+    @staticmethod
+    def neighbours(samples):
+        points = lab(samples)
+        return np.linalg.norm(points[:, None] - points, axis=2) < 10
+
+    @staticmethod
+    def separated(a, b):
+        return distinct_kits(*lab([a, b]))
+
+    @staticmethod
+    def match(colours, samples, centres):
+        points, centres = lab(samples), lab(centres)
+        distances = np.linalg.norm(points[:, None] - centres, axis=2)
+        teams = []
+        for colour, point, row in zip(colours, points, distances, strict=True):
+            team = nearest_kit(row) if colour is not None else None
+            if team:
+                hue = centres["AB".index(team), 1:]
+                chroma = np.linalg.norm(hue)
+                if chroma >= 10:
+                    observed = point[1:]
+                    length = np.linalg.norm(observed)
+                    if length < 5 or observed @ hue < 0.8 * length * chroma:
+                        team = None
+            teams.append(team)
+        return teams
 
 
 def _pan(last, players, ms, *, strict=False):

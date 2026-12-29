@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import NotRequired, TypedDict
 
 BASELINE_SHA256 = "2feeedbf85ce274ab0e3d107349c7806a3c28d94244dfc821a7333d0b3a4851d"
+BASELINE_6B5 = "939fdd1aaef861db562e849af383dc5f34e4a48832fcd1935db371beed38a538"
 HISTORICAL_SHORT = 456
 MIN_REDUCTION = 0.95
 
@@ -201,6 +202,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("analysis", type=Path)
     parser.add_argument("--baseline", required=True, type=Path)
+    baselines = {"f4fd004": BASELINE_SHA256, "1d9c360": BASELINE_6B5}
+    parser.add_argument("--baseline-revision", choices=baselines, default="f4fd004")
     parser.add_argument("--historical-short", type=int, default=HISTORICAL_SHORT)
     parser.add_argument("--min-reduction", type=float, default=MIN_REDUCTION)
     parser.add_argument("--max-short", type=int)
@@ -209,8 +212,8 @@ def main(argv=None):
 
     try:
         data = args.baseline.read_bytes()
-        if sha256(data).hexdigest() != BASELINE_SHA256:
-            raise ValueError("Baseline digest differs from the saved f4fd004 ledger")
+        if sha256(data).hexdigest() != baselines[args.baseline_revision]:
+            raise ValueError(f"Baseline digest mismatch for {args.baseline_revision}")
         if (
             args.historical_short != HISTORICAL_SHORT
             or not MIN_REDUCTION <= args.min_reduction <= 1

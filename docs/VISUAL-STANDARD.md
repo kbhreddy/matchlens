@@ -52,30 +52,39 @@ context, camera-cut resets and one timeline. Revalidate seams, processing
 recovery and memory limits before claiming 90-minute support. URL ingestion
 needs a supported, authorized source with the same rights and league checks.
 
+## 6B.6 footage checks
+
+Review the full clip at normal speed on a desktop and inspect the same
+moments at phone width. Compare the silent preview with the source at
+equal size and sample times. Check cyan and pink outlines on opposing
+kits, amber on supported goalkeepers and slate on officials and unknowns.
+Outlines stay one screen pixel wide, two when selected. The thin gold ring
+must surround the measured ball and disappear at the first missing sample.
+Check both sides of a sustained shirt change. A new track starts at the
+first supported opposing reading. Record missed detections separately from
+short appearances hidden by filtering.
+
 ## 6B.2 player tracking
 
 Thin player outlines and small badges leave more of the match visible.
 Choose **Show raw detections** under the player to compare a paused frame.
-It bypasses display smoothing, estimates and the minimum duration filter.
+It bypasses display smoothing and the minimum duration filter.
 In either view, the player selector, review and coverage use observations.
 The screenshot shows fictional teams at 00:05. See the [phone layout](proof/6b2-phone.png).
 
 ![Liquid Glass footage player with fine outlines, tactical map and raw inspection control](proof/6b2-overlay.png)
 
-The browser evaluates both sides of a short dropout before showing a
-dashed estimate. Camera cuts, timing discontinuities, conflicting shirts
-and nearby competing detections can prevent a bridge. Inspect full-speed
-motion alongside raw detections. Filtering reduces flashing at the cost
+The video draws measured boxes only. Check that a missing observation
+leaves no outline, including at cuts and timing discontinuities. Inspect
+full-speed motion alongside raw detections. Filtering reduces flashing at the cost
 of hiding some real observations. Track both outcomes in the handoff.
 
 ## 6B.1 overlay refinement
 
 The footage player now stabilizes measured boxes for display, fades team
 badges around nearby players and keeps the overlay visible in fullscreen.
-Dashed rectangles indicate a constrained estimate for an absent detection.
 The scoreboard reader checks pairs of three-letter codes on coloured tiles
 against the selected fixture. Team labels also require shirt colour evidence.
-A diamond separates uncertain or distinct shirts from the two main kits.
 
 These examples show the fictional demo at 00:05. Its full-pitch view
 supports the map and ball. A real broadcast can have much less coverage.

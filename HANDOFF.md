@@ -1,5 +1,96 @@
 # MatchLens V2.5 development handoff
 
+## 6B.6 · Multi-clip quality and kit separation
+
+Keep YOLOX as the default. Both test clips, source crops, private review
+material, optional weights and rendered proof stay outside Git. The 32 s
+job is unverified. It supplied a preview, not independent labels or the
+original upload. These results do not establish multi-broadcast accuracy.
+
+The player uses fixed cyan and pink outlines, amber for confirmed keepers
+and slate for officials and unknowns. A single gold ring uses the detected
+ball centre and size. Missing samples stay empty. The existing glass
+controls, timing and selection widths are unchanged.
+
+Online association and weak recovery still use the original colour hints.
+Using Lab there changed which weak measurements were accepted. Instead,
+classify reliable torso samples in CIELAB for the offline vote. Require
+at least 10 ΔE76 separation and a 10-unit margin over the runner-up.
+The split begins at the first reading of a sustained conflict supported by
+90 confidence-weighted milliseconds. A competing swatch can block a vote.
+On the saved first clip, ID 13 splits at 0.992 s, ID 8 at 7.525 s and
+ID 66 at 17.358 and 17.658 s. These boundaries need identity labels.
+
+| Same preview, 1d9c360 → 6B.6 | 49 s | Unverified 32 s |
+| --- | ---: | ---: |
+| Original + recovered rectangles, unchanged | 25,151 + 607 | 16,117 + 84 |
+| Raw short returns | 157 → 157 | 42 → 42 |
+| Historical ledger short returns | 82 → 82 | 22 → 23 |
+| Measured-only short returns in the player | 84 → 84 | 23 → 24 |
+| Filtered measurements | 294 → 294 | 121 → 119 |
+| Neutral outlines, including officials | 3,414 → 3,237 | 4,907 → 1,723 |
+| Consecutive same-ID colour changes | 0 → 0 | 0 → 0 |
+| Accepted ball frames | 0 / 1,820 | 45 / 959 |
+
+The pinned gate against 1d9c360 exits 1. Reduction is 82.02%, unchanged from
+the baseline and below 95%, so 6B.6 claims no short-gap improvement. Two
+new visible short runs are split pieces at 17.658 and 39.292 s. Six original
+IDs split, with seven new boundaries and no joins. On clip two, 12 IDs split
+with 14 boundaries and no joins. No measurement shown by 1d9c360 is newly
+hidden on either clip. A split or an abstaining vote no longer hides or fades
+a supported box; a short fragment with no vote and no raw shirt reading stays
+hidden. Split IDs reset
+colour comparisons. Zero flips cannot establish correct ownership. The
+striped shirt at 9.8 s remains neutral. No goalkeeper was confirmed on
+either clip. The synthetic minute retained 60 ID switches and 89/105
+same-ID returns after prolonged gaps.
+
+### Preview audit
+
+The available 4096 × 2648 H.264 source averaged 127.16 Mb/s. Source CRF
+was unknown. After removing the stable borders, both silent previews were
+1280 × 722 with all 1,820 timestamps preserved. CRF 23 → 18 raised the
+rate from 2.25 to 4.61 Mb/s and size from 13.83 to 28.29 MB. Against 91
+equally scaled source samples, mean luma PSNR rose from 41.49 to 44.97 dB.
+At 1920-wide playback the gain was just 0.22 dB. The 1280 limit remains.
+The encoder now limits rate to 15 Mb/s with a 15 Mb buffer. The 128 MiB
+file budget still applies. The fresh upload had 25,297 original detections,
+628 weak recoveries and 64 measured-only short returns. Its different
+input pixels preclude using it as a fixed-ledger comparison.
+
+### Optional RF-DETR Medium trial
+
+The isolated Apache-2.0 Medium benchmark used 576 px, FP32 TorchScript
+and batch one on MPS. YOLOX ran on the CPU. Times are median detector
+latency, excluding video decode and tracking. Both used identical saved
+previews. The CLI replay matched all raw Medium detections on both clips.
+
+| YOLOX → Medium | 49 s | Unverified 32 s |
+| --- | ---: | ---: |
+| Raw player centres on four labelled frames | 50/63 → 63/63 | Unlabelled |
+| Raw ball centres on those frames | 0/4 → 3/4 | Unlabelled |
+| Raw ball proposal frames | 107 → 1,498 | 81 → 889 |
+| Accepted ball frames | 0 → 1,121 | 45 → 790 |
+| Median ms per frame | 49.36 → 18.49 | 52.16 → 18.27 |
+| Frames with strong person pairs at IoU ≥ 0.45 | 3 → 262 | 2 → 125 |
+| Raw / historical ledger short returns | 157 / 82 → 102 / 49 | 42 / 23 → 20 / 12 |
+| Measured-only short returns | 84 → 55 | 24 → 12 |
+
+Different detector rectangles preclude a strict paired gate. Medium
+separated the player and official at 13.492 s and pairs at 22.092,
+22.125, 23.958 and 39.325 s. At 42.992 and 43.592 s it returned three
+and two strong boxes where YOLOX had none. On clip two it separated
+players at 27.683 s but duplicated a player at 21.242 s. Overlap counts
+include duplicates. Ball proposals included the cursor and pitch markings.
+None of 1,171 Medium ball detections matched on the synthetic minute.
+Keep both the model and its dependencies out of production and CI.
+
+Next, independently label split boundaries, failures in the overlap and
+pan windows, and ball false positives on additional permitted broadcasts.
+The owner’s unverified upload does not replace the four independently
+permitted validation clips. No automatic player identification or goal
+detection was added.
+
 ## Unverified clip preview
 
 The fixture list offers **Unverified clip (tracking preview only)**, sent as
@@ -9,10 +100,10 @@ and Kit B even if a scoreboard is read. Verified fixtures, API-Football and
 the catalogue are unchanged.
 
 Open: the badge sits in the card heading, so fullscreen does not show it.
-Tracking quality outside the tested broadcast is unmeasured. The
+Tracking accuracy on the second clip remains unlabelled. The
 top-five-league rule still applies to production use.
 
-## Broadcast overlay cleanup
+## Historical broadcast overlay cleanup
 
 Rendering only. CV code, tracking data and measured rectangles are
 unchanged.
@@ -114,11 +205,11 @@ measurements the vote still differs from the local team reading. The raw
 reading remains available. No ID, detection, estimate or gap count changed
 in this follow-up.
 
-The next structural improvement is to split a tracklet at a sustained
+The 6B.5 recommendation was to split a tracklet at a sustained
 kit-colour conflict boundary and vote each side separately, instead of
 neutralising the whole track. Pursue it alongside a permissively licensed
-football detector upgrade. The guard only checks tracks whose winning label
-is team A or B, so swatch-colour winners are still unguarded.
+football detector upgrade. The original guard checked only team winners. See 6B.6 above for the
+updated swatch guard and split results.
 
 Replaying saved people proposals from the AGPL-3.0 football model reduced
 visible short interruptions by nine relative to current YOLOX. It also

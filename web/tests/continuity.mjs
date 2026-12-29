@@ -303,3 +303,60 @@ test("an undrawn gap does not dim the measured boxes around it", () => {
   assert.equal(frames[13].players[0].opacity, 1);
   assert.equal(frames[16].players[0].opacity, 1);
 });
+
+test("a shirt boundary preserves a supported measured run without sharing a vote", () => {
+  const raw = seq(12, [7]);
+  for (const f of raw.slice(6)) {
+    if (f.players.length)
+      Object.assign(f.players[0], { id: 7, association_id: 2, team: "B" });
+  }
+  const { frames } = timeline(raw);
+  assert.equal(frames[6].players[0]?.id, 7);
+  assert.equal(frames[6].players[0]?.team, "B");
+  assert.equal(frames[5].players[0].team, "A");
+  assert.deepEqual(frames[7].players, []);
+  raw[6].cut = true;
+  assert.equal(timeline(raw).frames[6].players.length, 0);
+});
+
+test("consistent raw evidence preserves a measured pair even when Lab abstains", async () => {
+  const { steadyKits } = await import("../app/footage/kits.ts");
+  const raw = seq(12, [9]);
+  for (const f of raw) for (const p of f.players) {
+    p.consensus = { team: null, role: "unknown", color: null };
+    p.lab_team = null;
+  }
+  const view = () => subject.continuity(raw, steadyKits(raw), () => 1).frames;
+  const frames = view();
+  assert.equal(frames[9].players.length, 0);
+  assert.equal(frames[10].players[0]?.team, null);
+  assert.equal(frames[11].players[0]?.team, null);
+  raw[10].players[0].team = "B";
+  assert.equal(view()[10].players.length, 0);
+});
+
+test("an abstaining vote does not hide a short tail with agreeing raw shirts", () => {
+  const raw = seq(14, [9, 12, 13]);
+  for (const f of raw)
+    for (const p of f.players) {
+      p.score = 0.33;
+      p.consensus = { team: null, role: "unknown", color: null };
+    }
+  const at = (i) => timeline(raw).frames[i].players.length;
+  assert.equal(at(10), 1);
+  assert.equal(at(11), 1);
+  raw[10].players[0].team = "B";
+  assert.equal(at(10), 0);
+  for (const i of [10, 11]) raw[i].players[0].team = null;
+  assert.equal(at(10), 0);
+});
+
+test("a shirt split never fades a continuously measured player", () => {
+  for (const [length, at] of [[20, 10], [12, 10], [20, 2]]) {
+    const raw = seq(length);
+    for (const f of raw.slice(at))
+      Object.assign(f.players[0], { id: 7, association_id: 2, team: "B" });
+    const opacity = timeline(raw).frames.map((f) => f.players[0]?.opacity);
+    assert.deepEqual(opacity, Array(length).fill(1), `split at ${at}/${length}`);
+  }
+});

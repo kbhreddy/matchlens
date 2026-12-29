@@ -107,3 +107,84 @@ class TrackKits(unittest.TestCase):
         for dt in (20, 40):
             frames = sequence(["B"] * (600 // dt) + [None] * 5 + ["A"] * (6000 // dt), dt)
             self.assertTrue(all(v == UNKNOWN for v in votes(frames)))
+
+    def test_split_starts_at_first_supported_reading_and_preserves_weak_boxes(self):
+        from api.track_kits import split_tracklets
+
+        rows = sequence(["A"] * 7 + [None] + ["B"] * 7 + ["A"] * 7)
+        rows[7]["players"][0].update(recovered=True, score=0.14)
+        rows[-1]["players"].append(player(2, "A"))
+        original = deepcopy(rows)
+        split_tracklets(rows)
+        self.assertEqual([f["players"][0]["id"] for f in rows], [1] * 8 + [3] * 7 + [4] * 7)
+        for old, row in zip(original, rows, strict=True):
+            for p, q in zip(old["players"], row["players"], strict=True):
+                expected = dict(p, id=q["id"])
+                if p["id"] != q["id"]:
+                    expected["association_id"] = p["id"]
+                self.assertEqual(q, expected)
+        vote_kits(rows, 1000, 600)
+        self.assertNotIn("consensus", rows[7]["players"][0])
+        self.assertEqual(rows[8]["players"][0]["consensus"]["team"], "B")
+
+    def test_split_threshold_is_inclusive_and_applies_to_distinct_swatches(self):
+        from api.track_kits import split_tracklets
+
+        for step, count in ((20, 6), (50, 3)):
+            for score in (0.899, 0.9):
+                with self.subTest(step=step, score=score):
+                    rows = sequence(["A"] * 12 + [None] * count, step)
+                    for f in rows[12:]:
+                        f["players"][0].update(score=score, color=SWATCH)
+                    split_tracklets(rows)
+                    self.assertEqual(rows[-1]["players"][0]["id"], 2 if score == 0.9 else 1)
+
+    def test_swatch_majority_cannot_repaint_sustained_team_or_other_swatch(self):
+        from api.track_kits import split_tracklets
+
+        for other in (None, "#5577bb"):
+            rows = sequence([None] * 60)
+            for i, f in enumerate(rows):
+                if i < 54 or other:
+                    f["players"][0]["color"] = SWATCH if i < 54 else other
+                else:
+                    f["players"][0]["team"] = "A"
+            self.assertEqual(votes(deepcopy(rows)), [UNKNOWN] * 60)
+            split_tracklets(rows)
+            self.assertEqual(rows[54]["players"][0]["id"], 2)
+
+    def test_isolated_readings_cannot_accumulate_across_missing_time(self):
+        from api.track_kits import split_tracklets
+
+        rows = sequence(["A"] * 6 + ["B"] * 3)
+        rows[-1]["ms"] += 500
+        split_tracklets(rows)
+        self.assertEqual({f["players"][0]["id"] for f in rows}, {1})
+
+    def test_same_team_alternate_does_not_create_repeated_fragments(self):
+        from api.track_kits import split_tracklets
+
+        rows = sequence(["B"] * 36)
+        for row in rows[6:30]:
+            row["players"][0]["color"] = SWATCH
+        split_tracklets(rows)
+        self.assertEqual({f["players"][0]["id"] for f in rows}, {1})
+
+    def test_lab_vote_never_rewrites_association_evidence_or_counts_recoveries(self):
+        from api.track_kits import split_tracklets
+
+        rows = sequence(["A"] * 20)
+        for f in rows:
+            f["players"][0]["lab_team"] = "B"
+        for f in rows[8:12]:
+            f["players"][0].update(recovered=True, lab_team="A")
+        split_tracklets(rows)
+        self.assertTrue(all(f["players"][0]["team"] == "A" for f in rows))
+        self.assertEqual({f["players"][0]["id"] for f in rows}, {1})
+        vote_kits(rows, 1000, 600)
+        for f in rows:
+            p = f["players"][0]
+            if p.get("recovered"):
+                self.assertNotIn("consensus", p)
+            else:
+                self.assertEqual(p["consensus"]["team"], "B")

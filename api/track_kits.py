@@ -4,6 +4,11 @@ from collections import defaultdict
 from itertools import pairwise
 
 
+def _team(p):
+    """Perceptual readings can abstain independently of the online association hint."""
+    return p.get("lab_team", p["team"])
+
+
 def _position(p, players, width, height):
     """Independent spatial evidence for a distinct shirt. No direction or club assumed."""
     feet = p["x"] + p["w"] / 2, p["y"] + p["h"]
@@ -13,7 +18,7 @@ def _position(p, players, width, height):
         [
             (q["x"] + q["w"] / 2, q["y"] + q["h"])
             for q in players
-            if q is not p and q["team"] == team and not q.get("color")
+            if q is not p and _team(q) == team and not q.get("color")
         ]
         for team in ("A", "B")
     ]
@@ -35,18 +40,52 @@ def _position(p, players, width, height):
     return None
 
 
-def _conflicting_run(samples, winner):
-    """A long track may contain two players even when one dominates the vote."""
+def _sustained(samples, *, by_team=False):
+    """Yield the start of each run supported by 90 confidence-weighted ms."""
+    def evidence(p):
+        if by_team and _team(p):
+            return _team(p)
+        return p.get("color") or _team(p)
+
     support = 0.0
-    for (start, a, _), (end, b, _) in pairwise(samples):
-        dt = end - start
-        if not 0 < dt <= 150 or not a["team"] or a["team"] == winner or b["team"] != a["team"]:
+    start = 0
+    for i, ((t, a, _), (u, b, _)) in enumerate(pairwise(samples)):
+        label = evidence(a)
+        if not label or label != evidence(b) or not 0 < u - t <= 150:
             support = 0.0
+            start = i + 1
             continue
-        support += min(a["score"], b["score"]) * dt
-        if support >= 90:
-            return True
-    return False
+        previous = support
+        support += min(a["score"], b["score"]) * (u - t)
+        if previous < 90 <= support:
+            yield samples[start][0], label
+
+
+def split_tracklets(frames):
+    """Separate sustained shirt changes before voting. Never create a measurement."""
+    next_id = max((p["id"] for f in frames for p in f["players"]), default=0)
+    tracks = defaultdict(list)
+    shot = 0
+    for frame in frames:
+        if frame["cut"] or frame["gap"]:
+            shot += 1
+        for p in frame["players"]:
+            tracks[shot, p["id"]].append((frame["ms"], p, None))
+
+    for (_, track), rows in tracks.items():
+        strong = [row for row in rows if not row[1].get("recovered")]
+        previous = None
+        changes = {}
+        for ms, label in _sustained(strong, by_team=True):
+            if previous and previous != label:
+                next_id += 1
+                changes[ms] = next_id
+            previous = label
+        for ms, p, _ in rows:
+            track = changes.get(ms, track)
+            if track != p["id"]:
+                p["association_id"] = p["id"]
+                p["id"] = track
 
 
 def _vote(samples):
@@ -65,12 +104,12 @@ def _vote(samples):
         for ms, p, position in (a, b):
             support = p["score"] * elapsed / 2
             weight += support
-            if label := p.get("color") or p["team"]:
+            if label := p.get("color") or _team(p):
                 first.setdefault(label, ms)
                 last[label] = ms
                 labels[label] += support
-                if p.get("color") and p["team"]:
-                    concurrent[label, p["team"]] += support
+                if p.get("color") and _team(p):
+                    concurrent[label, _team(p)] += support
                 halves[label, ms <= midpoint] += support
                 if position:
                     positions[label, position] += support
@@ -82,19 +121,21 @@ def _vote(samples):
         # A measured swatch sometimes also triggers the nearest team classifier.
         # Discount only the label repeatedly observed on that very same shirt.
         competing = sum(labels.values())
+        compatible = {winner}
         for side in ("A", "B"):
             if concurrent[winner, side] > votes / 2 and votes >= 0.65 * weight:
                 competing -= labels.get(side, 0)
+                compatible.add(side)
         sustained = last[winner] - first[winner] >= 90
         bracketed = min(halves[winner, True], halves[winner, False]) >= 90
         if (
             sustained
             and votes >= max(90, 0.85 * competing)
+            and all(label in compatible for _, label in _sustained(samples))
             and (votes >= 0.5 * weight or bracketed)
         ):
             if winner in ("A", "B"):
-                if not _conflicting_run(samples, winner):
-                    team, role = winner, "player"
+                team, role = winner, "player"
             else:
                 color = winner
                 for candidate in ("goalkeeper", "official"):

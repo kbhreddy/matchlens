@@ -13,9 +13,9 @@ import numpy as np
 
 from api.association import assign, stitch, torso
 from api.camera_motion import CameraMotion
-from api.detection import Kits, Tracks, YoloX, graphic_ball, graphic_players, shirt_number
+from api.detection import Kits, LabKits, Tracks, YoloX, graphic_ball, graphic_players, shirt_number
 from api.pitch_vision import PitchMapper, project
-from api.track_kits import vote_kits
+from api.track_kits import split_tracklets, vote_kits
 
 
 def field_mask(hsv):
@@ -79,12 +79,12 @@ def ball_observation(boxes, mask, last, ms):
             distance = hypot(u - last[1], v - last[2]) / mask.shape[1]
             if distance > 0.025 + 0.001 * (ms - last[0]):
                 continue
-        candidates.append((score - distance, u, v, score))
+        candidates.append((score - distance, u, v, score, max(w, h) / 2))
     candidates.sort(reverse=True)
     if not candidates or len(candidates) > 1 and candidates[0][0] - candidates[1][0] < 0.08:
         return None
-    _, u, v, score = candidates[0]
-    return dict(x=u, y=v, score=score)
+    _, u, v, score, radius = candidates[0]
+    return dict(x=u, y=v, score=score, radius=radius)
 
 
 def changed_view(previous, current, old_matrix, matrix, shape, tracks, ms, affine=None):
@@ -132,6 +132,7 @@ class Scene:
         self.transforms = {}
         self.camera = CameraMotion()
         self.kits = Kits()
+        self.shirts = LabKits()
         self.thumb = None
         self.previous = None
         self.reset()
@@ -187,6 +188,9 @@ class Scene:
                 self.transforms[ms] = self.tracks.update(players, ms, features, affine)
                 self.kits.confirm(players, candidates, ms)
                 self.kits.confirm_colours(players, samples)
+                if self.detector is not None:
+                    for p, label in zip(players, self.shirts.classify(samples), strict=True):
+                        p["lab_team"] = label
                 if reserve is not None and weak and self.kits.centres is not None:
                     # Keep weak readings out of palette learning, tracking and OCR review.
                     # The field hull can include boards. Require actual turf
@@ -359,6 +363,7 @@ def analyze(job: Path, demo: bool):
         scene.finish_shot()
         if not demo:
             recover(frames, reserves, scene.boundaries, scene.transforms)
+            split_tracklets(frames)
             vote_kits(
                 frames, video.get(cv.CAP_PROP_FRAME_WIDTH), video.get(cv.CAP_PROP_FRAME_HEIGHT)
             )
@@ -367,7 +372,7 @@ def analyze(job: Path, demo: bool):
             progress=100,
             width=int(video.get(cv.CAP_PROP_FRAME_WIDTH)),
             height=int(video.get(cv.CAP_PROP_FRAME_HEIGHT)),
-            palette=scene.kits.palette(),
+            palette=(scene.kits if demo else scene.shirts).palette(),
             frames=frames,
             time_base=ledger["time_base"],
             method="OpenCV · synthetic" if demo else "YOLOX + OpenCV",

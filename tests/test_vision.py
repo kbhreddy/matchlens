@@ -389,6 +389,7 @@ class Observations(unittest.TestCase):
         ball = ball_observation(boxes, mask, (0, 45, 60), 50)
         assert ball is not None
         self.assertEqual(ball["x"], 48)
+        self.assertEqual(ball["radius"], 3)
 
     def test_reject_unverified_weights_before_loading(self):
         with patch("api.detection.MODEL", Path(__file__)), self.assertRaises(ValueError):

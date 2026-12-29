@@ -84,6 +84,7 @@ def ticks(case):
 def observations(case, *, offline=False):
     import numpy as np
 
+    from api.track_kits import split_tracklets, vote_kits
     from api.vision_worker import Scene
 
     detector = Mock()
@@ -107,6 +108,8 @@ def observations(case, *, offline=False):
             yield frame
     if offline:
         scene.finish_shot()
+        split_tracklets(frames)
+        vote_kits(frames, image.shape[1], image.shape[0])
         yield from frames
 
 
@@ -145,6 +148,10 @@ def evaluate(case, frames):
             expected = "B" if name.startswith("red") else "A"
             if name == "official" or case.name == "similar_kits":
                 expected = None
+            if player.get("lab_team") not in (None, expected):
+                failures.append(f"{ms}ms {name} unsupported Lab assignment")
+            if player.get("consensus", {}).get("team") not in (None, expected):
+                failures.append(f"{ms}ms {name} voted an unsupported team")
             if player["team"] not in (None, expected):
                 failures.append(f"{ms}ms {name} assigned an unsupported team")
     return dict(case=case.name, width=case.width, fps=case.fps, frames=count, failures=failures)

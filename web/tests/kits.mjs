@@ -295,3 +295,17 @@ test("pills keep a constant screen size and stay inside the picture", async () =
   assert.equal(edge.x, 0);
   assert.equal(edge.y > 52, true);
 });
+
+test("semantic outlines stay distinct even with dark or identical shirt samples", async () => {
+  const { overlayColor, OVERLAY } = await import("../app/footage/kits.ts");
+  assert.equal(new Set(Object.values(OVERLAY)).size, 4);
+  const dark = { A: { label: "A", color: "#101010" }, B: { label: "B", color: "#101010" } };
+  assert.equal(marker({ team: "A" }, dark), marker({ team: "B" }, dark));
+  assert.equal(overlayColor({ team: "A" }), OVERLAY.A);
+  assert.equal(overlayColor({ team: "B" }), OVERLAY.B);
+  assert.equal(overlayColor({ team: null, color: "#ff9900" }), OVERLAY.neutral);
+  for (const role of ["unknown", "official", "goalkeeper"]) {
+    const p = { team: "A", consensus: { team: null, color: null, role } };
+    assert.equal(overlayColor(p), role === "goalkeeper" ? OVERLAY.keeper : OVERLAY.neutral);
+  }
+});

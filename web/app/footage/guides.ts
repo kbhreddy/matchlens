@@ -4,7 +4,7 @@ import type { Detection, Frame } from "./vision";
 // input to shirt review. Require two stable observations on each side.
 type Guide = Pick<
   Detection,
-  "id" | "x" | "y" | "w" | "h" | "team" | "color" | "opacity" | "badge" | "consensus" | "recovered"
+  "id" | "x" | "y" | "w" | "h" | "team" | "color" | "opacity" | "badge" | "consensus" | "recovered" | "association_id"
 >;
 export function guides(frames: Frame[]): Guide[][] {
   const result = frames.map(() => [] as Guide[]);
@@ -174,8 +174,51 @@ export function continuity(
       end = frames[last].ms;
     const evidence = run.filter((p) => p.observed);
     const vote = evidence[0] && evidence[0].box.consensus;
+    // A new shirt ID inside a continuous run changes identity, not how
+    // long a person was measured. Only count adjacent strong observations.
+    function spansSplit() {
+      const { id, association_id } = run[0].box;
+      const source = association_id ?? id;
+      for (const step of [-1, 1]) {
+        const edge = step < 0 ? first : last;
+        const opposite = step < 0 ? end : start;
+        let count = evidence.length;
+        for (let k = edge + step; raw[k]; k += step) {
+          const boundary = raw[Math.max(k, k - step)];
+          const dt = (raw[k].ms - raw[k - step].ms) * step;
+          if (boundary.gap || boundary.cut || dt <= 0 || dt > 150) break;
+          const q = raw[k].players.find((p) => (p.association_id ?? p.id) === source);
+          if (!q || q.recovered || q.id === id) break;
+          if (++count >= 3 && Math.abs(raw[k].ms - opposite) >= 90) return true;
+        }
+      }
+      return false;
+    }
+    // The same person under another shirt ID is neither entering nor leaving.
+    function continues(edge: number, step: number) {
+      const { id, association_id } = run[0].box;
+      const k = edge + step;
+      if (!raw[k]) return false;
+      const boundary = raw[Math.max(k, edge)];
+      const dt = (raw[k].ms - raw[edge].ms) * step;
+      if (boundary.gap || boundary.cut || dt <= 0 || dt > 150) return false;
+      const source = association_id ?? id;
+      return raw[k].players.some(
+        (q) => !q.recovered && q.id !== id && (q.association_id ?? q.id) === source,
+      );
+    }
     function supportedFragment() {
-      if (evidence.length < 2 || !(vote?.team || vote?.color)) return false;
+      if (evidence.length < 2 || !vote) return false;
+      // An abstaining vote says nothing about whether a person was measured.
+      // Then the fragment and its neighbour must agree on the raw reading.
+      const reading = (i: number) => {
+        const q = raw[i].players.find((p) => p.id === run[0].box.id);
+        return q?.color ?? q?.team;
+      };
+      const voted = vote.team || vote.color;
+      const shirt = voted ? undefined : reading(first);
+      if (!voted && (!shirt || run.some((p) => p.observed && reading(p.i) !== shirt)))
+        return false;
       const heights = evidence.map((p) => p.box.h);
       // A neighbouring run must qualify independently. Two short fragments
       // cannot validate one another, even when their shirt votes agree.
@@ -197,6 +240,7 @@ export function continuity(
             continue;
           }
           if (Math.max(q.h, ...heights) > 1.4 * Math.min(q.h, ...heights)) break;
+          if (!voted && reading(k) !== shirt) break;
           anchor ??= k;
           count++;
           if (count >= 3 && Math.abs(raw[k].ms - raw[anchor].ms) >= 90)
@@ -206,7 +250,7 @@ export function continuity(
       return false;
     }
     const confirmed =
-      (end - start >= 90 && evidence.length >= 3) || supportedFragment();
+      (end - start >= 90 && evidence.length >= 3) || supportedFragment() || spansSplit();
     if (!confirmed) {
       for (const { box } of run) box.opacity = 0;
       return;
@@ -251,10 +295,14 @@ export function continuity(
     let cursor = 0;
     // Do not fade the whole formation in at kickoff or across a hard cut.
     const enters =
-      !resume && first > 0 && !frames[first].cut && !frames[first].gap;
+      !resume &&
+      !continues(first, -1) &&
+      first > 0 &&
+      !frames[first].cut &&
+      !frames[first].gap;
     previous.set(id, { points: run, enters });
     const next = frames[last + 1];
-    const exits = next && !next.cut && !next.gap;
+    const exits = next && !next.cut && !next.gap && !continues(last, 1);
     for (const [j, point] of run.entries()) {
       const { i, box } = point;
       const ms = frames[i].ms;

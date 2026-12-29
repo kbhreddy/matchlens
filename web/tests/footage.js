@@ -264,6 +264,10 @@ async function checkFullscreen(page) {
     assert.ok((await page.locator(".vision-map [data-track]").count()) >= 20);
     await page.getByRole("heading", { name: "Frame coverage" }).waitFor();
     assert.equal(await page.locator(".vision-overlay .vision-ball").count(), 1);
+    const ring = page.locator(".vision-overlay circle.vision-ball");
+    assert.equal(await ring.getAttribute("fill"), "none");
+    assert.equal(await ring.getAttribute("vector-effect"), "non-scaling-stroke");
+    assert.equal(await ring.evaluate((el) => getComputedStyle(el).stroke), "rgb(255, 218, 85)");
     const raw = page.getByRole("checkbox", { name: "Show raw detections" });
     await raw.check();
     assert.equal(await page.locator(".vision-estimate").count(), 0);

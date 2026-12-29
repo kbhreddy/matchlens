@@ -123,6 +123,15 @@ class TrackingGateTests(unittest.TestCase):
         self.gate(passage(2), passage(2, 1), "--min-reduction", "1")
         self.gate(passage(1), passage(1, 1), "--min-reduction", "nan", status=2)
 
+    def test_each_revision_requires_its_own_pinned_digest(self):
+        opts = ("--baseline-revision", "1d9c360")
+        self.gate(passage(1), passage(1, 1), *opts, status=2)
+        with patch(
+            "tracking_gate.BASELINE_6B5",
+            sha256(json.dumps(dict(frames=passage(1))).encode()).hexdigest(),
+        ):
+            self.gate(passage(1), passage(1, 1), *opts, status=0)
+
     def test_cannot_substitute_a_baseline_or_relax_the_target(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "substitute"

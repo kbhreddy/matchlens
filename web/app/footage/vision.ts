@@ -1,5 +1,7 @@
 export type Detection = {
   recovered?: boolean;
+  association_id?: number;
+  lab_team?: "A" | "B" | null;
   consensus?: {
     team: "A" | "B" | null;
     color: string | null;
@@ -26,7 +28,7 @@ export type Frame = {
   gap: boolean;
   calibrated: boolean;
   players: Detection[];
-  ball: { x: number; y: number; score: number } | null;
+  ball: { x: number; y: number; score: number; radius?: number } | null;
 };
 
 export type Analysis =
