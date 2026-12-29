@@ -14,6 +14,7 @@ import cv2 as cv  # noqa: E402
 import numpy as np  # noqa: E402
 
 from api.detection import Kits, Tracks, YoloX, shirt_number  # noqa: E402
+from api.player_detector import SplitDetector  # noqa: E402
 from api.vision_worker import Scene, analyze, ball_observation  # noqa: E402
 
 
@@ -48,6 +49,33 @@ class Observations(unittest.TestCase):
             kits.classify([[73, 151, 150], [138, 120, 109], [115, 128, 168]]),
             [None, "A", "B"],
         )
+
+    def test_repeated_body_box_is_dropped_by_the_split_pipeline_without_a_new_track(self):
+        def run(split):
+            people, balls = Mock(), Mock()
+            balls.detect.return_value = [], []
+            detector = SplitDetector(people, balls)
+            if not split:
+                detector = Mock(detect=detector.detect)
+            scene, rows = Scene(detector), []
+            for i in range(4):
+                image = np.full((360, 640, 3), [30, 120, 40], np.uint8)
+                boxes = []
+                for n, colour in enumerate([[190, 140, 120], [70, 85, 160]] * 3):
+                    x = 40 + 90 * n
+                    image[110:200, x + 4 : x + 36] = colour
+                    boxes.append((x, 100, 40, 100, 0.9))
+                if i == 2:
+                    boxes.append((42, 125, 36, 75, 0.95))  # same feet, legs and shorts
+                people.detect.return_value = boxes, []
+                rows.append(scene.frame(image, i * 40, i * 40, False)["players"])
+            return rows
+
+        self.assertEqual([len(row) for row in run(False)], [6, 6, 7, 6])
+        rows = run(True)
+        self.assertEqual([len(row) for row in rows], [6] * 4)
+        self.assertEqual(rows[2][0]["h"], 100)
+        self.assertEqual(len({tuple(p["id"] for p in row) for row in rows}), 1)
 
     def test_alternate_shirt_needs_continuous_evidence_and_never_assigns_a_role(self):
         detector = Mock()

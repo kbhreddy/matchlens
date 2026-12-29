@@ -3,6 +3,7 @@
 import json
 import struct
 import sys
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import suppress
 from itertools import chain, islice, pairwise
@@ -202,6 +203,22 @@ def _filters(frame: av.VideoFrame, sar: float, top: int, bottom: int) -> tuple[G
     return graph, width, height
 
 
+def gap_indices(pts, clock):
+    """Recognise repeated short frame durations in variable-rate recordings."""
+    intervals = [b - a for a, b in pairwise(pts)]
+    if not intervals:
+        return []
+    typical = median(intervals)
+    duration = sum(intervals)
+    recurring = {
+        step for step, count in Counter(intervals).items()
+        if count >= 10 and count * step >= duration / 10
+        and step <= typical * 2 and step * clock <= 0.05
+    }
+    return [i for i, step in enumerate(intervals, 1)
+            if step > 1.5 * typical and step not in recurring]
+
+
 def _preview(job: Path, source: InputContainer, start: int, *, crop: bool) -> dict:
     # The MOV demuxer also reads 3GP and still-image containers.
     brand = source.metadata.get("major_brand", "")
@@ -305,9 +322,7 @@ def _preview(job: Path, source: InputContainer, start: int, *, crop: bool) -> di
         if span != (pts[-1] - pts[0] + final_ticks) * clock:
             raise Rejected("decode")
 
-    intervals = [b - a for a, b in pairwise(pts)]
-    threshold = median(intervals) * 1.5 if intervals else 0
-    gaps = [i for i, delta in enumerate(intervals, 1) if delta > threshold]
+    gaps = gap_indices(pts, clock)
     ledger = {
         "time_base": str(clock),
         "origin_pts": origin,

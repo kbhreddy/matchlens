@@ -21,9 +21,19 @@ HISTORICAL_SHORT = 456
 MIN_REDUCTION = 0.95
 # b1e6583 ledgers, each judged against its own clip's history. The unverified
 # 32 s clip has no older count, so its pinned baseline count is the reference.
-BASELINE_6B6 = {
-    "eae9d57e9d3375f545c641705e41a6cf2c31cdaba6a06b24d4ca6b7868c4ed0c": HISTORICAL_SHORT,
-    "e4b81e138111046c89b071087056c5e9dd24d93b7e81199683ce16cc97891b3b": 23,
+FIRST_6B6 = "eae9d57e9d3375f545c641705e41a6cf2c31cdaba6a06b24d4ca6b7868c4ed0c"
+SECOND_6B6 = "e4b81e138111046c89b071087056c5e9dd24d93b7e81199683ce16cc97891b3b"
+FIRST_RF_6B7 = "fe34b9d3764f9bbd2c4c41ad10b2d06f9b63fd674f1cfa2fed92c24f0237a4d8"
+SECOND_RF_6B7 = "afa46ba94fefdff51cce9d5e4cccf3aa3f1113181f90b440c1fa20d94af32d27"
+FIRST_RF_6B8 = "c948e77df028746efdf5a5e8f452adf5ed42217cc16d57ffabf131eada5040d7"
+SECOND_RF_6B8 = "9f1a16b5e8fbe6aded9bc73a55b87f6cdf6dcc44047b0f120b8898d4df1f8ae4"
+BASELINE_6B6 = {FIRST_6B6: HISTORICAL_SHORT, SECOND_6B6: 23}
+
+# Zero-based frames from the 6B.8 camera-switch review, tied to exact ledger
+# bytes. Never infer resets from the candidate or take a union of both inputs.
+VERIFIED_CUTS = {
+    **dict.fromkeys((FIRST_6B6, FIRST_RF_6B7, FIRST_RF_6B8), (341, 1001, 1067, 1278, 1321)),
+    **dict.fromkeys((SECOND_6B6, SECOND_RF_6B7, SECOND_RF_6B8), (226, 325, 893, 928)),
 }
 
 
@@ -41,13 +51,18 @@ class Metrics(TypedDict):
     splits: NotRequired[int]
 
 
-class RecoveryMismatch(ValueError):
+class MeasurementMismatch(ValueError):
     """Report both complete ledgers, comparing IDs only on common measurements."""
 
-    def __init__(self, metrics: Metrics, added: int, removed: int):
-        super().__init__("Recovered measurements changed")
+    def __init__(self, metrics: Metrics, additions, removals):
+        super().__init__("Measurements changed or missing")
         self.metrics = metrics
-        self.delta = dict(added=added, removed=removed)
+        self.delta = (
+            dict(added=additions[1], removed=removals[1]) if additions[1] or removals[1] else None
+        )
+        self.strong = (
+            dict(added=additions[0], removed=removals[0]) if additions[0] or removals[0] else None
+        )
 
 
 def _ids(values):
@@ -121,7 +136,8 @@ def evaluate(frames, baseline=None) -> Metrics:
         raise ValueError("Frame counts differ")
 
     original, raw, visible = [], [], []
-    recovered = estimates = newly_hidden = added = removed = 0
+    recovered = estimates = newly_hidden = 0
+    added, removed = [0, 0], [0, 0]
     last_ms, pending = {}, set()
     old_to_new, new_to_old = defaultdict(set), defaultdict(set)
     for i, row in enumerate(frames):
@@ -151,10 +167,10 @@ def evaluate(frames, baseline=None) -> Metrics:
                 raise ValueError(f"Timeline mismatch at frame {i}")
             prior, current = _boxes(old["players"]), _boxes(players)
             missing, extra = prior.keys() - current.keys(), current.keys() - prior.keys()
-            if any(not box[-1] for box in missing | extra):
-                raise ValueError(f"Measurements changed or missing at frame {i}")
-            added += len(extra)
-            removed += len(missing)
+            for box in extra:
+                added[int(box[-1])] += 1
+            for box in missing:
+                removed[int(box[-1])] += 1
             newly_hidden += sum(prior[box] in old["visible"] for box in missing)
             for box in prior.keys() & current.keys():
                 old_id, new_id = prior[box], current[box]
@@ -199,8 +215,8 @@ def evaluate(frames, baseline=None) -> Metrics:
         result["newly_hidden"] = newly_hidden
         result["joins"] = sum(len(ids) > 1 for ids in new_to_old.values())
         result["splits"] = sum(len(ids) > 1 for ids in old_to_new.values())
-    if added or removed:
-        raise RecoveryMismatch(result, added, removed)
+    if any(added) or any(removed):
+        raise MeasurementMismatch(result, added, removed)
     return result
 
 
@@ -212,8 +228,15 @@ def main(argv=None):
         "f4fd004": {BASELINE_SHA256: HISTORICAL_SHORT},
         "1d9c360": {BASELINE_6B5: HISTORICAL_SHORT},
         "b1e6583": BASELINE_6B6,
+        "f3918f3": {FIRST_RF_6B7: HISTORICAL_SHORT, SECOND_RF_6B7: 23},
+        "44169b4": {FIRST_RF_6B8: HISTORICAL_SHORT, SECOND_RF_6B8: 23},
     }
     parser.add_argument("--baseline-revision", choices=baselines, default="f4fd004")
+    parser.add_argument(
+        "--verified-cuts",
+        action="store_true",
+        help="Require both ledgers to use the reviewed 6B.8 shot boundaries.",
+    )
     parser.add_argument("--historical-short", type=int, default=HISTORICAL_SHORT)
     parser.add_argument("--min-reduction", type=float, default=MIN_REDUCTION)
     parser.add_argument("--max-short", type=int)
@@ -222,7 +245,8 @@ def main(argv=None):
 
     try:
         data = args.baseline.read_bytes()
-        reference = baselines[args.baseline_revision].get(sha256(data).hexdigest())
+        digest = sha256(data).hexdigest()
+        reference = baselines[args.baseline_revision].get(digest)
         if reference is None:
             raise ValueError(f"Baseline digest mismatch for {args.baseline_revision}")
         if (
@@ -231,12 +255,23 @@ def main(argv=None):
         ):
             raise ValueError("Use the historical count and at least the required reduction")
         base = json.loads(data)["frames"]
+        cuts = None
+        if args.verified_cuts:
+            boundaries = VERIFIED_CUTS.get(digest)
+            if boundaries is None:
+                raise ValueError("No verified cuts for this baseline")
+            if any(row["cut"] and i not in boundaries for i, row in enumerate(base)):
+                raise ValueError("Verified cuts cannot remove a baseline reset")
+            cuts = [dict(frame=i, ms=base[i]["ms"], added=not base[i]["cut"]) for i in boundaries]
+            # Revalidate the baseline including estimate support at every new reset.
+            # evaluate(candidate, base) still requires exact timeline equality.
+            base = [row | {"cut": True} if i in boundaries else row for i, row in enumerate(base)]
         before = evaluate(base)
-        delta = None
+        delta = strong = None
         try:
             after = evaluate(json.loads(args.analysis.read_text())["frames"], base)
-        except RecoveryMismatch as exc:
-            after, delta = exc.metrics, exc.delta
+        except MeasurementMismatch as exc:
+            after, delta, strong = exc.metrics, exc.delta, exc.strong
         current = before["visible"]["short"]
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         print(f"tracking_gate error: {exc}", file=sys.stderr)
@@ -245,6 +280,8 @@ def main(argv=None):
     visible = after["visible"]
     reduction = (reference - visible["short"]) / reference
     failures = ["recovered measurements changed"] if delta else []
+    if strong:
+        failures.append("original measurements changed")
     if visible["short"] >= current:
         failures.append("no short-gap improvement")
     if reduction < args.min_reduction:
@@ -269,7 +306,10 @@ def main(argv=None):
     if joins or splits:
         failures.append("identity joins or splits require independent labels")
     report = dict(
+        baseline_sha256=digest,
+        verified_cuts=cuts,
         recovery_delta=delta,
+        measurement_delta=strong,
         joins=joins,
         splits=splits,
         before=before,
@@ -281,7 +321,7 @@ def main(argv=None):
         failures=failures,
     )
     print(json.dumps(report, separators=(",", ":")))
-    return 2 if delta else int(bool(failures))
+    return 2 if delta or strong else int(bool(failures))
 
 
 if __name__ == "__main__":

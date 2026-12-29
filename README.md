@@ -690,7 +690,8 @@ and Linux, subject to lower system limits. It rejects unsupported formats, timin
 geometry rather than guessing. This is a local prototype for trusted inputs.
 
 The report shows timestamps in source ticks. Multiply a tick value by the
-time base to get seconds. Gaps flag intervals over 1.5 times the median.
+time base to get seconds. Gaps flag intervals over 1.5 times the median,
+except short ones (50 ms or less) that repeat throughout the recording.
 Processing time and peak memory describe the decode worker alone. The
 preview starts at zero and retains relative presentation times. The API
 checks every encoded timestamp against the selected frames.

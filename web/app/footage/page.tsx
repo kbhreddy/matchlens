@@ -886,9 +886,11 @@ function Player({ job, report }: { job: Job; report: Report }) {
                     {frame.players.length === 1 ? "person" : "people"}
                   </span>
                   <span className={frame.ball ? "vision-ball" : ""}>
-                    {frame.ball
-                      ? "Ball score " + frame.ball.score.toFixed(2)
-                      : "Ball unknown"}
+                    {frame.ball?.source === "appearance"
+                      ? "Ball · colour match"
+                      : frame.ball
+                        ? "Ball score " + frame.ball.score.toFixed(2)
+                        : "Ball unknown"}
                   </span>
                 </>
               ) : (
@@ -984,7 +986,8 @@ function Measurements({ report: r }: { report: Report }) {
       </dl>
       <p>
         Source presentation timestamps (PTS) use the time base above. Gaps flag
-        intervals over 1.5× the median frame interval.
+        intervals over 1.5× the median, except short ones that repeat
+        throughout the recording.
       </p>
     </div>
   );

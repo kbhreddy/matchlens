@@ -28,7 +28,7 @@ export type Frame = {
   gap: boolean;
   calibrated: boolean;
   players: Detection[];
-  ball: { x: number; y: number; score: number; radius?: number } | null;
+  ball: { x: number; y: number; score: number; radius?: number; source?: "appearance" } | null;
 };
 
 export type Analysis =

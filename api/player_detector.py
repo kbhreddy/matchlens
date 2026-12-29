@@ -33,6 +33,44 @@ def distinct(boxes, kept=()):
     return out
 
 
+def without_body_crops(players, candidates, samples, previous):
+    """Keep an isolated player's full measurement when RF-DETR also finds the legs.
+
+    Only consider a centred crop with nearly the same feet. Nested people
+    in contact can otherwise look similar, even with matching kits. Require
+    exactly one overlapping observation in the preceding frame of this shot.
+    """
+    if not previous:
+        return players, candidates, samples
+    boxes = [(p["x"], p["y"], p["w"], p["h"]) for p in players]
+    history = [(p["x"], p["y"], p["w"], p["h"]) for p in previous]
+    drop = set()
+    for i, (x, y, w, h) in enumerate(boxes):
+        team = players[i]["team"]
+        if not team:
+            continue
+        for j, (u, v, width, height) in enumerate(boxes):
+            if not (
+                abs((y + h) - (v + height)) <= 0.03 * h
+                and 0.6 * h <= height <= 0.8 * h
+                and x <= u and u + width <= x + w
+                and width >= 0.8 * w
+                and abs((u + width / 2) - (x + w / 2)) <= 0.05 * w
+                and players[j]["team"] == team
+            ):
+                continue
+            if any(_iou(boxes[i], b) for k, b in enumerate(boxes) if k not in (i, j)):
+                continue
+            overlaps = [value for b in history if (value := _iou(boxes[i], b))]
+            if len(overlaps) == 1 and overlaps[0] >= 0.5:
+                drop.add(j)
+    return (
+        [p for i, p in enumerate(players) if i not in drop],
+        [c for i, c in enumerate(candidates) if i not in drop],
+        [s for i, s in enumerate(samples) if i not in drop],
+    )
+
+
 def people_boxes(rows, width, height, *, weak):
     """Frame-clipped (x, y, w, h, score) boxes. Every other class is ignored."""
     strong, reserve = [], []

@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from api import player_detector
 from api.player_detector import SplitDetector, distinct, local_defaults, people_boxes, selected
 
 BALL = (50, 50, 8, 8, 0.9)
@@ -38,6 +39,57 @@ class DistinctTests(unittest.TestCase):
         strong = (0, 0, 40, 100, 0.9)
         other = (200, 0, 40, 100, 0.2)
         self.assertEqual(distinct([(1, 0, 40, 100, 0.2), other], [strong]), [other])
+
+
+class BodyCropTests(unittest.TestCase):
+    def setUp(self):
+        self.full = dict(x=100, y=20, w=40, h=100, team="A", score=0.4)
+        self.crop = dict(x=102, y=45, w=36, h=75, team="A", score=0.5)
+        self.previous = [dict(self.crop, x=98)]
+
+    def test_keeps_full_measurement_and_aligned_samples_despite_higher_crop_score(self):
+        other = dict(self.full, x=250, team="B")
+        players = [other, self.crop, self.full]
+        result = player_detector.without_body_crops(
+            players, ["B", "A", "A"], [1, 2, 3], self.previous
+        )
+        self.assertEqual(result, ([other, self.full], ["B", "A"], [1, 3]))
+        self.assertEqual(len(players), 3)
+
+    def test_tolerates_rounding_at_the_feet_at_different_scales(self):
+        for scale in (1, 3):
+            for dy in (-2, 2):
+                full, crop = [
+                    dict(p, **{key: scale * p[key] for key in ("x", "y", "w", "h")})
+                    for p in (self.full, dict(self.crop, y=45 + dy))
+                ]
+                result = player_detector.without_body_crops(
+                    [full, crop], ["A", "A"], [1, 2], [full]
+                )
+                self.assertEqual(result[0], [full])
+
+    def test_preserves_opponents_separate_feet_and_ambiguous_history(self):
+        for crop, history in (
+            (dict(self.crop, team="B"), self.previous),
+            (dict(self.crop, team=None), self.previous),
+            (dict(self.crop, y=38), self.previous),
+            (dict(self.crop, x=107), self.previous),
+            (self.crop, []),
+            (self.crop, [dict(self.full, x=150)]),
+            (self.crop, [*self.previous, dict(self.full, x=130)]),
+        ):
+            players = [self.full, crop]
+            result = player_detector.without_body_crops(
+                players, ["A", crop["team"]], [1, 2], history
+            )
+            self.assertEqual(result[0], players)
+
+    def test_a_third_player_entering_contact_blocks_suppression(self):
+        players = [self.full, self.crop, dict(self.full, x=130, team="B")]
+        result = player_detector.without_body_crops(
+            players, ["A", "A", "B"], [1, 2, 3], self.previous
+        )
+        self.assertEqual(result[0], players)
 
 
 class SplitDetectorTests(unittest.TestCase):

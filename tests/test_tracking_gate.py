@@ -148,6 +148,58 @@ class TrackingGateTests(unittest.TestCase):
             report = self.gate(before, after, "--baseline-revision", "b1e6583")
         self.assertIn("below required reduction", report["failures"])
 
+    def test_verified_cut_cannot_earn_an_improvement_by_erasing_a_return(self):
+        before, after = passage(1), passage(1)
+        after[3]["cut"] = True
+        digest = sha256(json.dumps(dict(frames=before)).encode()).hexdigest()
+        with patch("tracking_gate.VERIFIED_CUTS", {digest: (3,)}):
+            self.gate(before, after, status=2)  # strict by default
+            result = self.gate(before, after, "--verified-cuts")
+        self.assertEqual(result["verified_cuts"], [{"frame": 3, "ms": 99, "added": True}])
+        for layer in ("raw", "visible", "original"):
+            self.assertEqual(result["before"][layer]["short"], 0)
+            self.assertEqual(result["before"][layer], result["after"][layer])
+        self.assertIn("no short-gap improvement", result["failures"])
+
+    def test_reviewed_boundaries_are_exact_and_cannot_be_supplied_by_candidate(self):
+        before, after = passage(3), passage(3, 1)
+        before[9]["cut"] = after[9]["cut"] = after[6]["cut"] = True
+        digest = sha256(json.dumps(dict(frames=before)).encode()).hexdigest()
+        option = "--verified-cuts"
+        self.gate(before, before, option, status=2)  # no review for this digest
+        with patch("tracking_gate.VERIFIED_CUTS", {digest: (6, 9)}):
+            result = self.gate(before, after, option, status=0)
+            self.assertEqual(result["before"]["visible"]["short"], 1)
+            self.assertEqual(result["after"]["visible"]["short"], 0)
+            for index in (3, 6, 9):
+                altered = deepcopy(after)
+                altered[index]["cut"] = not altered[index]["cut"]
+                self.gate(before, altered, option, status=2)
+            for change in (dict(ms=199), dict(pts=1), dict(gap=True), dict(cut=1)):
+                altered = deepcopy(after)
+                altered[6].update(change)
+                self.gate(before, altered, option, status=2)
+            crossed = passage(3, 2)
+            crossed[6]["cut"] = crossed[9]["cut"] = True
+            self.gate(before, crossed, option, status=2)
+            # An ID split exactly on a verified cut still needs independent labels.
+            for row in after[6:]:
+                row["players"][0]["id"] = row["visible"][0] = 3
+            self.assertEqual(self.gate(before, after, option)["splits"], 1)
+
+    def test_verified_boundary_cannot_delete_a_reset_or_bridge_baseline_estimates(self):
+        for before in (passage(1), passage(1, 1)):
+            before[1]["cut"] = True
+            digest = sha256(json.dumps(dict(frames=before)).encode()).hexdigest()
+            after = passage(1)
+            after[3]["cut"] = True
+            with patch("tracking_gate.VERIFIED_CUTS", {digest: (3,)}):
+                self.gate(before, after, "--verified-cuts", status=2)
+            if before[2]["estimates"]:
+                after[1]["cut"] = True
+                with patch("tracking_gate.VERIFIED_CUTS", {digest: (1, 3)}):
+                    self.gate(before, after, "--verified-cuts", status=2)
+
     def test_cannot_substitute_a_baseline_or_relax_the_target(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "substitute"
@@ -228,6 +280,15 @@ class TrackingGateTests(unittest.TestCase):
             changed[0]["players"][0].update(change)
             self.gate(before, changed, status=2)
         self.gate(before, [frame(0, 1), *after[1:]], status=2)
+
+    def test_suppressed_duplicate_still_fails_and_reports_full_timelines(self):
+        rows = passage(1)
+        rows[1] = frame(33, 1, 2, 3)
+        result = self.gate(rows, passage(1), status=2)
+        self.assertEqual(result["measurement_delta"], {"added": 0, "removed": 1})
+        self.assertEqual(result["newly_hidden"], 1)
+        self.assertEqual(result["after"]["visible"]["short"], 1)
+        self.assertFalse(result["gate_passed"])
 
 
 if __name__ == "__main__":

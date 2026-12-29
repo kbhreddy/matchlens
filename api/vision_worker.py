@@ -13,10 +13,11 @@ import cv2 as cv
 import numpy as np
 
 from api.association import assign, stitch, torso
+from api.ball_tracking import BallTrack
 from api.camera_motion import CameraMotion
 from api.detection import Kits, LabKits, Tracks, YoloX, graphic_ball, graphic_players, shirt_number
 from api.pitch_vision import PitchMapper, project
-from api.player_detector import WEIGHTS, RFDetrPeople, SplitDetector, selected
+from api.player_detector import WEIGHTS, RFDetrPeople, SplitDetector, selected, without_body_crops
 from api.track_kits import split_tracklets, vote_kits
 
 
@@ -141,6 +142,7 @@ class Frame(TypedDict):
 class Scene:
     def __init__(self, detector):
         self.detector = detector
+        self.ball_track = BallTrack()
         self.tracks = Tracks()
         self.boundaries = set()
         self.transforms = {}
@@ -187,14 +189,17 @@ class Scene:
         if cut or gap or field is None:
             self.reset()
         matrix, players, ball = None, [], None
+        weak = []
+        if self.detector is not None:
+            boxes, balls = self.detector.detect(
+                image, reserve=weak if reserve is not None else None
+            )
+            self.ball_track.observe(image, balls, ms, boxes)
+        elif field is not None:
+            boxes, balls = graphic_players(hsv), graphic_ball(image)
+        else:
+            boxes, balls = [], []
         if field is not None:
-            weak = []
-            if self.detector is None:
-                boxes, balls = graphic_players(hsv), graphic_ball(image)
-            else:
-                boxes, balls = self.detector.detect(
-                    image, reserve=weak if reserve is not None else None
-                )
             # A close-up is not a calibrated wide view, even if the grass fills it.
             if any(h > image.shape[0] * 0.5 for _, _, _, h, _ in boxes):
                 self.reset()
@@ -207,6 +212,10 @@ class Scene:
                     self.reset()
                     affine = self.camera.update(image, players)
                     cut = True
+                if isinstance(self.detector, SplitDetector):
+                    players, candidates, samples = without_body_crops(
+                        players, candidates, samples, self.players
+                    )
                 self.players, self.matrix = players, matrix
                 features = [torso(image, p) for p in players]
                 self.transforms[ms] = self.tracks.update(players, ms, features, affine)
@@ -394,6 +403,15 @@ def analyze(job: Path, demo: bool):
             raise ValueError("Incomplete ledger")
         scene.finish_shot()
         if not demo:
+            def pictures():
+                video.set(cv.CAP_PROP_POS_FRAMES, 0)
+                for frame in frames:
+                    ok, image = video.read()
+                    if not ok or abs(video.get(cv.CAP_PROP_POS_MSEC) - frame["ms"]) > 0.51:
+                        raise ValueError("Ball timeline mismatch")
+                    yield image
+
+            scene.ball_track.resolve(frames, pictures())
             recover(frames, reserves, scene.boundaries, scene.transforms)
             split_tracklets(frames)
             vote_kits(

@@ -107,6 +107,41 @@ class VideoWorkerTests(unittest.TestCase):
         self.assertEqual((self.job / "progress.txt").read_text(), "100")
         return json.loads(report.read_text())
 
+    def test_recurring_fast_and_slow_cadence_preserves_pts_and_isolated_gap(self):
+        points = [0]
+        for delta in ([20]*8+[40])*12+[100,20,20]:
+            points.append(points[-1]+delta)
+        self.movie(points, rate=50)
+        report = self.worker()
+        ledger = json.loads((self.job / "frames.json").read_text())
+        self.assertEqual(ledger["gap_indices"], [109])
+        self.assertEqual(report["gaps"], 1)
+        self.assertEqual([v*Fraction(ledger["time_base"])*1000 for v in ledger["pts"]], points)
+
+    def test_cadence_rule_never_hides_rare_long_or_wide_drops(self):
+        from api.video_worker import gap_indices
+
+        def gaps(steps):
+            points = [0]
+            for step in steps:
+                points.append(points[-1] + step)
+            return gap_indices(points, Fraction(1, 1000))
+
+        cadence = ([17] * 8 + [33]) * 12
+        self.assertEqual(gaps(cadence), [])
+        # One lost frame, or a few in a long clip, are drops and not a cadence.
+        self.assertEqual(gaps([17] * 50 + [33] + [17] * 50), [51])
+        self.assertEqual(len(gaps(([17] * 60 + [33]) * 4)), 4)
+        # A short burst in a one-second clip is not a cadence either.
+        burst = [17] * 20 + [33, 17, 17, 33, 17, 17, 33] + [17] * 20
+        self.assertEqual(gaps(burst), [21, 24, 27])
+        # However often they recur, steps over 50 ms or twice the usual one stay gaps.
+        self.assertEqual(len(gaps(([33] * 4 + [66]) * 12)), 12)
+        self.assertEqual(len(gaps(([10] * 6 + [30]) * 12)), 12)
+        # Forgiving the cadence does not forgive a real drop beside it.
+        self.assertEqual(gaps([*cadence, 50, *cadence]), [len(cadence) + 1])
+        self.assertEqual(gaps([]), [])
+
     def test_rotated_mov_preserves_nonzero_vfr_times_and_orientation(self):
         self.movie(
             [2040, 2080, 2120, 2240, 2280, 2320, 2350, 2410],

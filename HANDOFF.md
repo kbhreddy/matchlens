@@ -1,5 +1,53 @@
 # MatchLens V2.5 development handoff
 
+## 6B.9 · Goal clip end to end, and a ball ring that is measured
+
+- **Goal clip.** An owner-supplied 40 s clip ran through the real upload page
+  and the full analysis. It is the third development clip.
+- **Ball.** YOLOX sightings teach the ball's colour, then a full-clip pass looks
+  for that colour on turf. Every ring is a measured spot with support in nearby
+  frames. Nothing is interpolated. The page says "colour match" for these.
+- **Recording cadence.** Repeating 33 ms steps in a 60 fps recording no longer
+  count as gaps. Rare steps, steps over 50 ms and steps over twice the usual
+  one still do.
+- **Repeated player box.** A second box on a lone player's lower body is
+  removed. This fixes 21.242 s on the 32 s clip, open since 6B.8.
+
+| RF-DETR, before → after | Goal clip | 49 s | 32 s |
+| --- | ---: | ---: | ---: |
+| Labelled ball positions within 6 px | 0/31 → 20/31 | 0/14 → 10/14 | 1/14 → 12/14 |
+| Labelled positions with a wrong ring | 1 → 0 | 0 → 0 | 0 → 0 |
+| Frames with a ball | 66 → 806 | 0 → 1,014 | 45 → 566 |
+| Timing resets | 162 → 1 | 1 → 1 | 0 → 0 |
+| Track IDs | 1,086 → 196 | 280 → 280 | 133 → 132 |
+| Visible short returns | 9 → 25 | 44 → 44 | 10 → 10 |
+
+On the goal clip, live play (0–5.1 s) went from 0 to 11 of 16 labelled
+positions and replays (18–38 s) from 0 to 9 of 15. The celebrations
+(5.1–18 s, 725 frames) have no boxes and no rings. Short returns rose there
+because 162 resets used to end tracks before they could return.
+
+210 rings sampled across the three clips were all on the ball. That sample and
+the labels come from the clips used for development.
+
+**Tracking gate: not passed.** Against 6B.8 it reports three removed boxes (one
+on the 49 s clip, two on the 32 s clip), one identity join and no short-return
+improvement. All three were viewed and are second boxes on one player. The
+join is that player at 21.242 s keeping one ID. The gate was not relaxed.
+
+**Open issues**
+- The ball is lost from 3.017 s, before the goal line. It smears into the
+  painted line and boards, then sits behind the net. The ring stops there.
+- The ball is also missing at 2.250 s and in the net at 4.0–4.75 s.
+- At 11.605 s on the 32 s clip one player still has two boxes, head and torso
+  plus body. The new rule only covers a lower-body box.
+- The goalkeeper has no box at 3.017 s and 4.5 s on the goal clip.
+- A recording that loses single frames regularly looks like a cadence. Those
+  losses would not be flagged, though frame times stay exact.
+- With no confident ball sighting in a clip, the older per-frame ball check is
+  used, which can show a single-frame ring.
+- No clip outside development has been checked.
+
 ## 6B.8 · A label on every player, and camera cuts from pixels alone
 
 - **Labels.** Every box has one: team code, GK, REF, **?** for an unsure shirt,
