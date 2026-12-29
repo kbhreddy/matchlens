@@ -857,6 +857,7 @@ function Player({ job, report }: { job: Job; report: Report }) {
             !failed && (
               <Overlay
                 {...selection}
+                frames={(rawBoxes ? ready : timeline)?.frames ?? ready.frames}
                 frame={shown}
                 width={ready.width}
                 height={ready.height}

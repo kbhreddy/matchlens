@@ -20,10 +20,14 @@ cut flags and stops with "Timeline mismatch" (frames 341 and 226). It was not
 loosened. A diagnostic with only those flags restored found 0 newly hidden
 boxes, 0 joins, 0 splits and unchanged visible short returns (82 and 23).
 
+**Held labels.** A label now moves only when blocked and returns above its
+player after 600 ms of free space, worked out from the whole timeline so that
+seeking matches playback. With RF-DETR on the two clips, spot changes fell from
+1.37–1.46% to 0.54–0.67% of desktop frame steps and from 2.75–2.98% to
+1.16–1.31% on phone; flip-backs within 250 ms went from 58–294 per clip and
+screen size to 0–5. The footage browser journey passes.
+
 **Open issues**
-- Labels hop between spots: about 1–2% of desktop frame steps and 2–4% on
-  phones (measured before the final review fixes, which did not touch layout).
-  Reviewer's idea: hold each label's spot for a short window.
 - Phone crowds can still overlap labels (17.3 s goalmouth, 49 s clip).
 - Labels name teams, not players. One full-resolution frame had 3 of 18 shirt
   numbers clearly readable and about 4 partly; analysis uses a 720p preview.
@@ -33,6 +37,14 @@ boxes, 0 joins, 0 splits and unchanged visible short returns (82 and 23).
   camera flash could reset tracks. A third permitted clip is needed.
 - The 49 s clip's broadcast watermark reads 2026/27, but the saved fixture is
   2025-08-17, 2025/26. The owner should confirm the fixture.
+
+**Next, not started (needs the owner's go-ahead per batch)**
+1. Run an owner-supplied goal clip end to end and record what fails. The ball
+   was found in 0 of 1,820 frames on the 49 s clip.
+2. Click-to-calibrate: the user marks pitch landmarks on a frame and existing
+   camera motion carries them, so footage can feed a top-down view. The idea
+   follows [pitch-replay](https://github.com/Sujar-Henry/pitch-replay) (MIT).
+3. Connect that view to the Tactical Studio, then the V2.5 readiness checks.
 
 ## 6B.7 · RF-DETR Medium for people, YOLOX for the ball
 

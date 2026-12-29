@@ -291,6 +291,43 @@ test("a crowded label stays within one row of its player", async () => {
   }
 });
 
+test("a label holds its spot instead of hopping", async () => {
+  const { holdSpots, pills } = await import("../app/footage/kits.ts");
+  // A neighbour crosses in and out of player 2's label space every frame.
+  const frame = (i, gap) => ({
+    ms: i * 40,
+    cut: false,
+    gap: false,
+    players: [person(1), person(2, { x: 100 + gap })],
+  });
+  const gaps = [200, 4, 40, 4, 40, 4, 40, ...Array(20).fill(200)];
+  const frames = gaps.map((gap, i) => frame(i, gap));
+  const held = holdSpots(frames, sourced, view);
+  const spots = frames.map(
+    (f) =>
+      pills(f.players, sourced, { ...view, prefer: held.get(f.ms) }).find(
+        (l) => l.id === 2,
+      ).spot,
+  );
+  assert.equal(spots[0], 0);
+  // Moves once when blocked, then stays put while the crowd flickers.
+  assert.equal(new Set(spots.slice(1, 8)).size, 1);
+  assert.notEqual(spots[1], 0);
+  // Returns above only after the space has stayed free for a while.
+  assert.equal(spots[8], spots[1]);
+  assert.equal(spots.at(-1), 0);
+});
+
+test("a held label starts again after a cut", async () => {
+  const { holdSpots } = await import("../app/footage/kits.ts");
+  const crowd = [person(1), person(2, { x: 104 })];
+  const frames = [
+    { ms: 0, cut: false, gap: false, players: crowd },
+    { ms: 40, cut: true, gap: false, players: crowd },
+  ];
+  assert.equal(holdSpots(frames, sourced, view).get(40).size, 0);
+});
+
 test("pills keep a constant screen size and stay inside the picture", async () => {
   const { pills } = await import("../app/footage/kits.ts");
   const [small] = pills([person(1)], sourced, view);

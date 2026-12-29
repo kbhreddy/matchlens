@@ -1,5 +1,5 @@
-import { overlayColor, OVERLAY, ink, pills, type Kits } from "./kits";
-import { useCallback, useState, type CSSProperties } from "react";
+import { overlayColor, OVERLAY, ink, holdSpots, pills, type Kits } from "./kits";
+import { useCallback, useMemo, useState, type CSSProperties } from "react";
 import { ChevronDown, Map as MapIcon, Shirt } from "lucide-react";
 import {
   confirmedShirt,
@@ -32,6 +32,7 @@ function confirmed(reviews: Review[], id: number, ms: number) {
 // Only measured boxes are drawn: a gap in the evidence stays empty.
 export function Overlay({
   kits,
+  frames,
   frame,
   selected,
   pick,
@@ -39,6 +40,7 @@ export function Overlay({
   width,
   height,
 }: Selection & {
+  frames: Frame[];
   width: number;
   height: number;
 }) {
@@ -52,16 +54,25 @@ export function Overlay({
     observer.observe(svg);
     return () => observer.disconnect();
   }, []);
+  const scale = Math.min(screen.width / width, screen.height / height);
+  const compact = screen.width < 710;
+  const held = useMemo(
+    () =>
+      scale
+        ? holdSpots(frames, kits, { width, unit: 1 / scale, compact })
+        : null,
+    [frames, kits, width, scale, compact],
+  );
   if (!frame) return null;
   const size = Math.min(width, height) / 540;
-  const scale = Math.min(screen.width / width, screen.height / height);
   const ball = frame.ball;
   const players = new Map(frame.players.map((p) => [p.id, p]));
   const labels = scale
     ? pills(frame.players, kits, {
         width,
         unit: 1 / scale,
-        compact: screen.width < 710,
+        compact,
+        prefer: held?.get(frame.ms),
         selected: selected?.id,
         shirt: (id) => confirmed(reviews, id, frame.ms),
       })

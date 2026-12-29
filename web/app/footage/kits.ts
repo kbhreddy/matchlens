@@ -386,12 +386,17 @@ export type Pill = {
   y: number;
   w: number;
   h: number;
+  spot: number;
+  // Whether the centred spot above the box was free.
+  home: boolean;
 };
+
+export type Spots = Map<number, number>;
 
 // Sizes are screen pixels times `unit` (source pixels per screen pixel), so
 // labels look the same inline and fullscreen. Every player gets one. A label
 // that would cover a higher priority one moves up, or below the box, so it
-// stays readable. No history, so seeking matches playback.
+// stays readable. `prefer` keeps a label where `holdSpots` had it.
 export function pills(
   players: Detection[],
   kits: Kits,
@@ -401,12 +406,14 @@ export function pills(
     compact,
     selected,
     shirt,
+    prefer,
   }: {
     width: number;
     unit: number;
     compact: boolean;
     selected?: number;
     shirt?: (id: number) => number | undefined;
+    prefer?: Spots;
   },
 ): Pill[] {
   const wanted = players.map((p) => {
@@ -465,8 +472,49 @@ export function pills(
       !placed.some(
         (o) => x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h,
       );
-    const spot = spots.find(free) ?? [x, above < 0 ? below : above];
-    placed.push({ id: p.id, text, x: spot[0], y: spot[1], w, h });
+    const held = prefer?.get(p.id);
+    let spot = held != null && free(spots[held]) ? held : spots.findIndex(free);
+    // Nowhere is free: stay put rather than jump between covered spots.
+    if (spot < 0) spot = held ?? (above < 0 ? 4 : 0);
+    const [at, y] = spots[spot];
+    const home = free(spots[0]);
+    placed.push({ id: p.id, text, x: at, y, w, h, spot, home });
   }
   return placed;
+}
+
+const SETTLE_MS = 600;
+
+// Walk the whole timeline once so that a label moves only when it is blocked,
+// and goes back above its player only after that space has stayed free. The
+// result depends on the clip and screen size alone, so seeking matches playback.
+export function holdSpots(
+  frames: (Pick<Frame, "ms" | "players"> & { cut?: boolean; gap?: boolean })[],
+  kits: Kits,
+  options: { width: number; unit: number; compact: boolean },
+): Map<number, Spots> {
+  const result = new Map<number, Spots>();
+  let held: Spots = new Map();
+  let free = new Map<number, number>();
+  for (const f of frames) {
+    if (f.cut || f.gap) {
+      held = new Map();
+      free = new Map();
+    }
+    result.set(f.ms, held);
+    const next: Spots = new Map();
+    const since = new Map<number, number>();
+    for (const l of pills(f.players, kits, { ...options, prefer: held })) {
+      let spot = l.spot;
+      if (spot && l.home) {
+        const start = free.get(l.id) ?? f.ms;
+        if (f.ms - start >= SETTLE_MS) spot = 0;
+        else since.set(l.id, start);
+      }
+      next.set(l.id, spot);
+    }
+    held = next;
+    free = since;
+  }
+  return result;
 }
