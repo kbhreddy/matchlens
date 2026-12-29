@@ -328,8 +328,8 @@ export function continuity(
         enters ? (ms - start + 16) / 125 : 1,
         exits ? (end - ms + 16) / 125 : 1,
       );
-      // Look ahead to collisions so a badge fades down before contact and
-      // returns gradually. Keep the player itself visible throughout.
+      // A look-ahead collision signal. The video no longer fades labels with it;
+      // the tracking ledger and its tests still read it.
       let alpha = point.clear;
       // Ease down around low-confidence recoveries instead of blinking.
       let weak = 0;

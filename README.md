@@ -570,8 +570,9 @@ timeout frees the worker for another job. Analysis expires with the preview.
   fixture and compares their colours with both observed shirts. The team
   labels need clear colour evidence. If the scoreboard is unsupported or
   the evidence conflicts, expect generic labels. The optional provider
-  lookup below can supply additional colour evidence. Compact badges fade
-  near other players. The video boxes use neighbouring frames for stability.
+  lookup below can supply additional colour evidence. Every box has a
+  label: the team, **GK**, **REF**, or **?** when the shirt is unsure.
+  Crowded labels stack instead of hiding. The video boxes use neighbouring frames for stability.
   The map, shirt review and coverage use observations only.
   Similar kits, officials, grass-coloured shirts, small objects, camera
   changes and occlusion can cause errors. Completed previews keep their
@@ -621,6 +622,12 @@ RF-DETR Medium while YOLOX still supplies every ball observation. Add
 MATCHLENS_PLAYER_DETECTOR=rfdetr \
 MATCHLENS_VISION_PYTHON=/path/to/rf-env/bin/python python -m api
 ```
+
+To keep this choice on one machine, put the same `KEY=value` lines in
+`data/local/detector.env` (ignored by Git). `python -m api` reads it only when
+`MATCHLENS_PLAYER_DETECTOR` is unset. Write one plain `KEY=value` per line,
+without `export` or a trailing backslash. RF-DETR needs the
+`MATCHLENS_VISION_PYTHON` line and existing weights, otherwise YOLOX is used.
 
 `MATCHLENS_RFDETR_WEIGHTS` overrides the weights path. A missing package or
 wrong file fails the analysis; it never falls back silently. Only the Medium

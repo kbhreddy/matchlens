@@ -783,8 +783,11 @@ class SettingsTests(unittest.TestCase):
         from api.__main__ import main
 
         for argv, port in (([], 8000), (["--port", "8765"], 8765)):
-            with mock.patch("uvicorn.run") as run:
+            # This machine's private detector file must not leak into the other tests.
+            with mock.patch("uvicorn.run") as run, \
+                    mock.patch("api.__main__.local_defaults") as local:
                 main(argv)
+            self.assertEqual(local.call_args.args[0].name, "detector.env")
             self.assertEqual((run.call_args.kwargs["host"], run.call_args.kwargs["port"]),
                              ("127.0.0.1", port))
         with mock.patch("uvicorn.run"), self.assertRaises(SystemExit), \

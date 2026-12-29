@@ -58,6 +58,29 @@ def selected(environ):
     return name
 
 
+def local_defaults(path, environ):
+    """Apply this machine's private detector choice, only if all of it can work.
+
+    An explicit MATCHLENS_PLAYER_DETECTOR always wins. No file means YOLOX.
+    RF-DETR needs a named interpreter and existing weights.
+    """
+    if environ.get("MATCHLENS_PLAYER_DETECTOR") or not path.is_file():
+        return
+    keys = ("MATCHLENS_PLAYER_DETECTOR", "MATCHLENS_VISION_PYTHON", "MATCHLENS_RFDETR_WEIGHTS")
+    chosen = {}
+    for line in path.read_text().splitlines():
+        key, _, value = line.partition("=")
+        key, value = key.strip(), value.strip().strip("\"'")
+        if key in keys and value:
+            chosen[key] = value
+    if chosen.get(keys[0]) == "rfdetr":
+        python, weights = chosen.get(keys[1]), chosen.get(keys[2]) or WEIGHTS
+        if not (python and Path(python).is_file() and Path(weights).is_file()):
+            print("data/local/detector.env is incomplete or stale; using YOLOX.", file=sys.stderr)
+            return
+    environ.update(chosen)
+
+
 class SplitDetector:
     """People from one detector, balls from another. Neither reads the other's class."""
 

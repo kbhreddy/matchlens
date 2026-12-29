@@ -1,5 +1,39 @@
 # MatchLens V2.5 development handoff
 
+## 6B.8 · A label on every player, and camera cuts from pixels alone
+
+- **Labels.** Every box has one: team code, GK, REF, **?** for an unsure shirt,
+  or A/B when the fixture is unverified. Phones included. Crowded labels nudge
+  sideways, then go one row up or below the box. They no longer fade out.
+- **Camera cuts.** A new pixel rule runs beside the old one, so it no longer
+  matters which person detector runs. It adds four cuts on the two clips, all
+  real switches, including 11.130 s which RF-DETR had missed. Boxes and ball
+  readings were identical in every frame.
+- **RF-DETR default on one Mac.** `python -m api` reads the ignored
+  `data/local/detector.env`. CI and fresh checkouts stay on YOLOX.
+
+**Verified.** Ruff and Pyright clean, 416 Python tests, 121 web tests, build.
+Separate code and on-screen reviews by another model.
+
+**Tracking gate did not run to completion.** The pinned gate requires identical
+cut flags and stops with "Timeline mismatch" (frames 341 and 226). It was not
+loosened. A diagnostic with only those flags restored found 0 newly hidden
+boxes, 0 joins, 0 splits and unchanged visible short returns (82 and 23).
+
+**Open issues**
+- Labels hop between spots: about 1–2% of desktop frame steps and 2–4% on
+  phones (measured before the final review fixes, which did not touch layout).
+  Reviewer's idea: hold each label's spot for a short window.
+- Phone crowds can still overlap labels (17.3 s goalmouth, 49 s clip).
+- Labels name teams, not players. One full-resolution frame had 3 of 18 shirt
+  numbers clearly readable and about 4 partly; analysis uses a 720p preview.
+- The repeated RF-DETR box at 21.242 s (32 s clip) stays: nested boxes are
+  usually two real players, so a removal rule would hide people.
+- The cut thresholds were chosen on the same two clips they were checked on. A
+  camera flash could reset tracks. A third permitted clip is needed.
+- The 49 s clip's broadcast watermark reads 2026/27, but the saved fixture is
+  2025-08-17, 2025/26. The owner should confirm the fixture.
+
 ## 6B.7 · RF-DETR Medium for people, YOLOX for the ball
 
 RF-DETR Medium is now selectable for player, official and keeper boxes.

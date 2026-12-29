@@ -1,8 +1,11 @@
 """The player and ball detectors are separate. No CV packages are needed here."""
 
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
-from api.player_detector import SplitDetector, distinct, people_boxes, selected
+from api.player_detector import SplitDetector, distinct, local_defaults, people_boxes, selected
 
 BALL = (50, 50, 8, 8, 0.9)
 
@@ -80,6 +83,53 @@ class SelectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             selected({"MATCHLENS_PLAYER_DETECTOR": "rf-detr-xl"})
 
+
+
+class LocalDefault(unittest.TestCase):
+    @mock.patch("sys.stderr")
+    def test_a_private_file_picks_the_detector_only_when_it_can_work(self, _stderr):
+        with tempfile.TemporaryDirectory() as folder:
+            settings = Path(folder) / "detector.env"
+            python = Path(folder) / "python"
+            python.touch()
+            weights = Path(folder) / "weights.pth"
+            weights.touch()
+
+            def load(environ, interpreter=python):
+                settings.write_text(
+                    "# this Mac only\nMATCHLENS_PLAYER_DETECTOR=rfdetr\n"
+                    f"MATCHLENS_VISION_PYTHON={interpreter}\n"
+                    f"MATCHLENS_RFDETR_WEIGHTS={weights}\nPATH=/nowhere\n"
+                )
+                local_defaults(settings, environ)
+                return environ
+
+            chosen = load({"PATH": "/bin"})
+            self.assertEqual(chosen["MATCHLENS_PLAYER_DETECTOR"], "rfdetr")
+            self.assertEqual(chosen["PATH"], "/bin")
+            explicit = {"MATCHLENS_PLAYER_DETECTOR": "yolox"}
+            self.assertEqual(load(explicit), {"MATCHLENS_PLAYER_DETECTOR": "yolox"})
+            self.assertEqual(load({}, Path(folder) / "gone"), {})
+            # A path with spaces may be quoted, with spaces around the equals sign.
+            spaced = Path(folder) / "my env"
+            spaced.touch()
+            self.assertEqual(
+                load({}, f' "{spaced}" ')["MATCHLENS_VISION_PYTHON"], str(spaced)
+            )
+            settings.write_text("MATCHLENS_PLAYER_DETECTOR=rfdetr\n")
+            bare = {}
+            local_defaults(settings, bare)
+            self.assertEqual(bare, {})
+            settings.write_text(
+                f"MATCHLENS_PLAYER_DETECTOR=rfdetr\nMATCHLENS_VISION_PYTHON={python}\n"
+            )
+            with mock.patch("api.player_detector.WEIGHTS", Path(folder) / "no.pth"):
+                unweighted = {}
+                local_defaults(settings, unweighted)
+            self.assertEqual(unweighted, {})
+            missing = {}
+            local_defaults(Path(folder) / "absent.env", missing)
+            self.assertEqual(missing, {})
 
 if __name__ == "__main__":
     unittest.main()

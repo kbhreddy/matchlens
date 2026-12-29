@@ -224,6 +224,32 @@ class Observations(unittest.TestCase):
                     tracks.update(people[::-1] if reverse and n else people, 50 * n)
                     self.assertEqual([p["id"] for p in people], [1, 2])
 
+    def test_sudden_colour_change_is_a_cut_without_any_people(self):
+        def cuts(frames):
+            detector = Mock()
+            detector.detect.return_value = [], []
+            scene = Scene(detector)
+            return [scene.frame(f, i * 40, i, False)["cut"] for i, f in enumerate(frames)]
+
+        green = np.full((180, 320, 3), (30, 120, 40), np.uint8)
+        stand = green.copy()
+        stand[:60] = (150, 60, 40)
+        # One frame changes a third of the colours, below the old brightness rule.
+        self.assertEqual(cuts([green] * 6 + [stand] * 2), [False] * 6 + [True, False])
+        # A fade reaches the same picture gradually.
+        fade = [cv.addWeighted(stand, i / 20, green, 1 - i / 20, 0) for i in range(21)]
+        self.assertFalse(any(cuts([green] * 6 + fade)))
+        # A large object jumping changes pixels, not the colour mix.
+        left, right = green.copy(), green.copy()
+        left[:, :53], right[:, -53:] = (170, 60, 40), (170, 60, 40)
+        self.assertFalse(any(cuts([left] * 6 + [right] * 2)))
+
+        # Amid steady motion, a similar change is not sudden.
+        busy = [left, right] * 4
+        jolt = right.copy()
+        jolt[-60:] = (150, 60, 40)
+        self.assertFalse(any(cuts(busy + [jolt])))
+
     def test_consensus_pan_is_not_a_scene_cut(self):
         field = np.full((240, 640, 3), [30, 120, 40], np.uint8)
         detector = Mock()

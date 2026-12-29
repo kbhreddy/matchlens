@@ -357,8 +357,8 @@ export function steadyKits(frames: Frame[]): Frame[] {
   return display;
 }
 
-// Fade the three-letter badge on approach to another player, avoiding a
-// sudden jump to the other side of the box. Keep the box itself visible.
+// How close a label above this box would come to another player. A measure for
+// the tracking ledger only: the video stacks labels instead of fading them.
 export function badgeOpacity(
   player: Detection,
   players: Detection[],
@@ -382,17 +382,16 @@ export function badgeOpacity(
 export type Pill = {
   id: number;
   text: string;
-  rank: number;
   x: number;
   y: number;
   w: number;
   h: number;
-  opacity: number;
 };
 
 // Sizes are screen pixels times `unit` (source pixels per screen pixel), so
-// labels look the same inline and fullscreen. A lower priority pill fades out
-// as it meets a higher one. No history, so seeking matches playback.
+// labels look the same inline and fullscreen. Every player gets one. A label
+// that would cover a higher priority one moves up, or below the box, so it
+// stays readable. No history, so seeking matches playback.
 export function pills(
   players: Detection[],
   kits: Kits,
@@ -402,17 +401,15 @@ export function pills(
     compact,
     selected,
     shirt,
-    badge,
   }: {
     width: number;
     unit: number;
     compact: boolean;
     selected?: number;
     shirt?: (id: number) => number | undefined;
-    badge?: (player: Detection) => number;
   },
 ): Pill[] {
-  const wanted = players.flatMap((p) => {
+  const wanted = players.map((p) => {
     const number = shirt?.(p.id);
     const role = p.consensus?.role;
     const active = p.id === selected;
@@ -426,43 +423,50 @@ export function pills(
             ? "GK"
             : role === "official"
               ? "REF"
-              : !compact && team && kits.source
-                ? kits[team].label
-                : null;
-    if (!text) return [];
+              : !team
+                ? "?"
+                : kits.source
+                  ? kits[team].label
+                  : team;
     const rank = active
       ? 0
       : number != null
         ? 1
         : role === "goalkeeper" || role === "official"
           ? 2
-          : 3;
-    return [{ p, text, rank }];
+          : team
+            ? 3
+            : 4;
+    return { p, text, rank };
   });
   wanted.sort((a, b) => a.rank - b.rank || a.p.id - b.p.id);
   const placed: Pill[] = [];
-  for (const { p, text, rank } of wanted) {
-    const w = (text.length * 6.5 + 8) * unit;
-    const h = 14 * unit;
+  const h = (compact ? 11 : 14) * unit;
+  for (const { p, text } of wanted) {
+    const w = (text.length * (compact ? 5 : 6.5) + (compact ? 4 : 8)) * unit;
+    const inside = (x: number) => Math.min(width - w, Math.max(0, x));
+    const x = inside(p.x + p.w / 2 - w / 2);
     const above = p.y - h - 3 * unit;
-    const pill = {
-      id: p.id,
-      text,
-      rank,
-      x: Math.min(width - w, Math.max(0, p.x + p.w / 2 - w / 2)),
-      y: above < 0 ? p.y + p.h + 3 * unit : above,
-      w,
-      h,
-      opacity: rank > 1 ? (badge?.(p) ?? 1) : 1,
-    };
-    for (const other of placed) {
-      const dx = Math.abs(pill.x + w / 2 - other.x - other.w / 2);
-      const dy = Math.abs(pill.y - other.y);
-      const gap = Math.max(dx - (w + other.w) / 2, dy - h);
-      const clear = Math.min(1, Math.max(0, gap / (4 * unit)));
-      pill.opacity *= 1 - other.opacity * (1 - clear);
-    }
-    placed.push(pill);
+    const below = p.y + p.h + 3 * unit;
+    // Stay close: nudge sideways first, then one row up, then below the box.
+    // Any further and a label reads as someone else's.
+    const [left, right] = [inside(x - 0.6 * w), inside(x + 0.6 * w)];
+    const spots = [
+      [x, above],
+      [left, above],
+      [right, above],
+      [x, above - h - unit],
+      [x, below],
+      [left, below],
+      [right, below],
+    ];
+    const free = ([x, y]: number[]) =>
+      y >= 0 &&
+      !placed.some(
+        (o) => x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h,
+      );
+    const spot = spots.find(free) ?? [x, above < 0 ? below : above];
+    placed.push({ id: p.id, text, x: spot[0], y: spot[1], w, h });
   }
   return placed;
 }

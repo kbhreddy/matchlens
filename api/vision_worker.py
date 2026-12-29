@@ -3,7 +3,7 @@
 import json
 import os
 import sys
-from collections import defaultdict
+from collections import defaultdict, deque
 from fractions import Fraction
 from math import hypot
 from pathlib import Path
@@ -116,6 +116,18 @@ def changed_view(previous, current, old_matrix, matrix, shape, tracks, ms, affin
     return matches < 0.4 * len(current) and not tracks.consistent_pan(current, ms)
 
 
+def hard_cut(change, recent, previous, current):
+    """A camera switch moves the colour mix in one frame; a pan or a fade does not.
+
+    Looks only at pixels, so it behaves the same with any person detector.
+    """
+    return bool(
+        change > 15
+        and change >= 4 * max(1.0, float(np.median(recent)) if recent else 1.0)
+        and cv.compareHist(previous, current, cv.HISTCMP_BHATTACHARYYA) > 0.3
+    )
+
+
 class Frame(TypedDict):
     ms: int
     pts: int
@@ -136,6 +148,8 @@ class Scene:
         self.kits = Kits()
         self.shirts = LabKits()
         self.thumb = None
+        self.colours = None
+        self.changes = deque(maxlen=12)
         self.previous = None
         self.reset()
 
@@ -155,9 +169,17 @@ class Scene:
 
     def frame(self, image, ms, pts, gap, reserve=None) -> Frame:
         thumb = cv.resize(image, (48, 27), interpolation=cv.INTER_AREA)
-        cut = self.thumb is not None and cv.absdiff(thumb, self.thumb).mean() > 32
+        change = 0.0 if self.thumb is None else float(cv.absdiff(thumb, self.thumb).mean())
         self.thumb = thumb
         hsv = cv.cvtColor(image, cv.COLOR_BGR2HSV)
+        colours = cv.calcHist([hsv], [0, 1], None, [30, 32], [0, 180, 0, 256])
+        cv.normalize(colours, colours, 1, 0, cv.NORM_L1)
+        cut = change > 32 or (
+            self.colours is not None and hard_cut(change, self.changes, self.colours, colours)
+        )
+        if self.colours is not None:
+            self.changes.append(change)
+        self.colours = colours
         field = field_mask(hsv)
         if self.previous is not None and ms - self.previous > 150:
             gap = True

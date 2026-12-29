@@ -1,4 +1,4 @@
-import { badgeOpacity, overlayColor, OVERLAY, ink, pills, type Kits } from "./kits";
+import { overlayColor, OVERLAY, ink, pills, type Kits } from "./kits";
 import { useCallback, useState, type CSSProperties } from "react";
 import { ChevronDown, Map as MapIcon, Shirt } from "lucide-react";
 import {
@@ -64,7 +64,6 @@ export function Overlay({
         compact: screen.width < 710,
         selected: selected?.id,
         shirt: (id) => confirmed(reviews, id, frame.ms),
-        badge: (p) => p.badge ?? badgeOpacity(p, frame.players, size),
       })
     : [];
   const alpha = (p: Detection) =>
@@ -107,8 +106,7 @@ export function Overlay({
             data-pill={label.id}
             data-kit={p.team ?? "unknown"}
             style={style(p)}
-            // Mostly covered pills drop out early so they never read as smudges.
-            opacity={alpha(p) * Math.max(0, (label.opacity - 0.35) / 0.65)}
+            opacity={alpha(p)}
           >
             <rect
               x={label.x}
@@ -124,7 +122,7 @@ export function Overlay({
               x={label.x + label.w / 2}
               y={label.y + label.h / 2}
               dy="0.35em"
-              fontSize={10 / scale}
+              fontSize={(screen.width < 710 ? 8 : 10) / scale}
               fill={ink(overlayColor(p))}
               textAnchor="middle"
             >
@@ -277,7 +275,8 @@ function PitchMap({ frame, selected, pick, kits }: Selection) {
             : kits.source === "Synthetic"
               ? "Fictional team colours."
               : "Kit groups are unassigned."}{" "}
-        Diamonds show other shirts or uncertain readings.
+        Diamonds show other shirts or uncertain readings. On the video,{" "}
+        <b>?</b> marks an unsure shirt.
       </p>
     </>
   );

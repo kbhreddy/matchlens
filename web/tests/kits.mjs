@@ -222,7 +222,7 @@ test("officials are neutral on every track while other distinct shirts keep thei
   );
 });
 
-test("pills name only supported identities and phones drop the club codes", async () => {
+test("every player is labelled, and unsupported identities read as unknown", async () => {
   const { pills } = await import("../app/footage/kits.ts");
   const players = [
     person(1),
@@ -235,55 +235,60 @@ test("pills name only supported identities and phones drop the club codes", asyn
     person(4, { team: null, consensus: vote("official") }),
     person(5, { team: null, color: "#212524", consensus: vote("unknown") }),
   ];
-  const text = (options) =>
-    pills(players, sourced, options)
+  const text = (options, kits = sourced) =>
+    pills(players, kits, options)
       .map((p) => [p.id, p.text])
-      .sort();
-  assert.deepEqual(text(view), [
+      .sort((a, b) => a[0] - b[0]);
+  const all = [
     [1, "MUN"],
+    [2, "?"],
     [3, "GK"],
     [4, "REF"],
-  ]);
-  assert.deepEqual(text({ ...view, compact: true }), [
-    [3, "GK"],
-    [4, "REF"],
-  ]);
+    [5, "?"],
+  ];
+  assert.deepEqual(text(view), all);
+  assert.deepEqual(text({ ...view, compact: true }), all);
   assert.deepEqual(
     text({
       ...view,
-      compact: true,
       selected: 2,
       shirt: (id) => (id === 1 ? 9 : undefined),
-    }),
+    }).slice(0, 2),
     [
       [1, "#9"],
       [2, "T2"],
-      [3, "GK"],
-      [4, "REF"],
     ],
   );
-  assert.equal(
-    pills(players, { ...sourced, source: undefined }, view).length,
-    2,
-  );
+  // Without a verified fixture the kit group shows, never a club code.
+  assert.deepEqual(text(view, { ...sourced, source: undefined })[0], [1, "A"]);
 });
 
-test("overlapping pills yield by priority and fade continuously", async () => {
+test("crowded labels stack instead of hiding", async () => {
   const { pills } = await import("../app/footage/kits.ts");
-  const at = (gap, options = {}) =>
-    pills([person(1), person(2, { x: 100 + gap })], sourced, {
-      ...view,
-      ...options,
-    });
-  const opacity = (list, id) => list.find((p) => p.id === id).opacity;
-  assert.equal(opacity(at(0), 1), 1);
-  assert.equal(opacity(at(0), 2), 0);
-  assert.equal(opacity(at(100), 2), 1);
-  const width = at(100)[0].w;
-  const part = opacity(at(width + 2), 2);
-  assert.ok(part > 0 && part < 1);
-  assert.equal(opacity(at(0, { selected: 2 }), 2), 1);
-  assert.equal(opacity(at(0, { selected: 2 }), 1), 0);
+  const crowd = [0, 4, 8, 12].map((dx, i) => person(i + 1, { x: 100 + dx }));
+  for (const compact of [false, true]) {
+    const list = pills(crowd, sourced, { ...view, compact });
+    assert.equal(list.length, 4);
+    for (const a of list)
+      for (const b of list)
+        if (a.id < b.id)
+          assert.ok(
+            a.x + a.w <= b.x ||
+              b.x + b.w <= a.x ||
+              a.y + a.h <= b.y ||
+              b.y + b.h <= a.y,
+            `labels ${a.id} and ${b.id} overlap`,
+          );
+  }
+});
+
+test("a crowded label stays within one row of its player", async () => {
+  const { pills } = await import("../app/footage/kits.ts");
+  const crowd = [0, 4, 8, 12].map((dx, i) => person(i + 1, { x: 100 + dx }));
+  for (const l of pills(crowd, sourced, view)) {
+    const p = crowd.find((q) => q.id === l.id);
+    assert.ok(p.y - l.y <= 2 * l.h + 4 * view.unit, `label ${l.id} floats`);
+  }
 });
 
 test("pills keep a constant screen size and stay inside the picture", async () => {
