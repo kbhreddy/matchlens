@@ -321,6 +321,30 @@ class FootageCase(unittest.TestCase):
         self.assertEqual(calls, [("api.video_worker", "0"), ("api.vision_worker", "broadcast")])
 
     @unittest.skipUnless(find_spec("av"), "video dependencies missing")
+    def test_unverified_clip_gets_neutral_metadata_without_lookups(self):
+        listed = self.client.get(ROOT + "/catalogue").json()["fixtures"]
+        self.assertNotIn("unverified", [f["key"] for f in listed])
+        refuse = AssertionError("Unverified clips must not look up a fixture")
+        self.enterContext(patch("api.fixtures.upload_fixtures", side_effect=refuse))
+        self.enterContext(patch("api.fixtures.lookup", side_effect=refuse))
+        params = self.params.replace(self.key, "unverified")
+        url = ROOT + "/preflight" + params
+        self.assertEqual(self.client.post(url, headers=HEADERS).status_code, 200)
+        for bad in (params.replace("rights=1", "rights=0"), params + "&home=Red"):
+            self.assertEqual(self.post(bad, b"fake clip data").status_code, 422, bad)
+
+        async def simulate(job, module, *args, **kwargs):
+            (job.path / "report.json").write_text("{}")
+            return 0
+
+        with patch("api.footage.Job.command", simulate):
+            _, state = self.finish(self.post(params, b"fake clip data"))
+        self.assertFalse(state["synthetic"])
+        self.assertEqual(state["fixture"], dict(
+            key="unverified", unverified=True, league="", season="", date="",
+            home="HOME", away="AWAY", source="Unverified"))
+
+    @unittest.skipUnless(find_spec("av"), "video dependencies missing")
     def test_preflight_and_size_boundaries(self):
         with patch("api.footage.PROJECT_ROOT", self.root):
             self.assertFalse(self.client.get(ROOT + "/catalogue").json()["analysis"])

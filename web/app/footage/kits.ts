@@ -4,6 +4,7 @@ export type Palette = Partial<Record<"A" | "B", string>>;
 export type FixtureKits = {
   home: string;
   away: string;
+  unverified?: boolean;
   shirts?: { home: string; away: string };
 };
 export type Kits = {
@@ -70,7 +71,8 @@ export function legend(
     A: { color: valid(A) ? A : undefined, label: "Kit A" },
     B: { color: valid(B) ? B : undefined, label: "Kit B" },
   };
-  if (!valid(A) || !valid(B)) return result;
+  // Placeholder side names must never be matched to scoreboard codes.
+  if (!valid(A) || !valid(B) || fixture.unverified) return result;
   const entries = Object.entries(tiles ?? {}).filter(
     ([key, value]) => /^[A-Z]{3}$/.test(key) && valid(value),
   );

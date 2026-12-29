@@ -252,7 +252,8 @@ async def _submit(request: Request, *, preflight: bool):
         if not re.fullmatch(r"[0-9]{1,3}", params["start"]) or int(params["start"]) > 600:
             return error("Choose a start from 0 to 600 seconds.")
         start = int(params["start"])
-        fixture = request.app.state.verified.get(params["fixture"])
+        fixture = (fixtures.UNVERIFIED if params["fixture"] == "unverified"
+                   else request.app.state.verified.get(params["fixture"]))
         if not fixture:
             local = await asyncio.to_thread(fixtures.upload_fixtures,
                                             request.app.state.settings.db_path)

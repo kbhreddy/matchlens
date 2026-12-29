@@ -1,5 +1,17 @@
 # MatchLens V2.5 development handoff
 
+## Unverified clip preview
+
+The fixture list offers **Unverified clip (tracking preview only)**, sent as
+`fixture=unverified`. The server attaches fixed neutral metadata (HOME and
+AWAY, no league, season or date) without any lookup. Kit labels stay Kit A
+and Kit B even if a scoreboard is read. Verified fixtures, API-Football and
+the catalogue are unchanged.
+
+Open: the badge sits in the card heading, so fullscreen does not show it.
+Tracking quality outside the tested broadcast is unmeasured. The
+top-five-league rule still applies to production use.
+
 ## Broadcast overlay cleanup
 
 Rendering only. CV code, tracking data and measured rectangles are

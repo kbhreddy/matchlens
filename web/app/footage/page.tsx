@@ -26,7 +26,14 @@ import {
 } from "./kits";
 import { VideoPlayer } from "./VideoPlayer";
 import { Overlay, VisionReview } from "./VisionReview";
-import { fileIssue, previewEnd, uploadQuery, validStart } from "./upload";
+import {
+  fileIssue,
+  previewEnd,
+  rightsText,
+  UNVERIFIED,
+  uploadQuery,
+  validStart,
+} from "./upload";
 import {
   frameCoverage,
   sampleAt,
@@ -110,6 +117,17 @@ function Match({
   fixture: Fixture;
   synthetic?: boolean;
 }) {
+  if (fixture.unverified)
+    return (
+      <div className="clip-match">
+        <small>
+          <span className="clip-badge">Unverified</span> Tracking preview only
+        </small>
+        <strong>
+          {fixture.home} <em>v</em> {fixture.away}
+        </strong>
+      </div>
+    );
   return (
     <div className="clip-match">
       <small>
@@ -363,7 +381,9 @@ function Importer({ open }: { open: (job: Job) => void }) {
   }
 
   const fixtures =
-    fixture && !catalogue.fixtures.some((f) => f.key === fixture.key)
+    fixture &&
+    !fixture.unverified &&
+    !catalogue.fixtures.some((f) => f.key === fixture.key)
       ? [fixture, ...catalogue.fixtures]
       : catalogue.fixtures;
   return (
@@ -465,7 +485,11 @@ function Importer({ open }: { open: (job: Job) => void }) {
               id="fixture"
               value={fixture?.key ?? ""}
               onChange={(e) =>
-                choose(fixtures.find((f) => f.key === e.target.value))
+                choose(
+                  [...fixtures, UNVERIFIED].find(
+                    (f) => f.key === e.target.value,
+                  ),
+                )
               }
             >
               <option value="">Choose a verified match</option>
@@ -474,6 +498,9 @@ function Importer({ open }: { open: (job: Job) => void }) {
                   {f.home} v {f.away} · {f.date} · {f.league} {f.season}
                 </option>
               ))}
+              <option value={UNVERIFIED.key}>
+                Unverified clip (tracking preview only)
+              </option>
             </select>
             <ChevronDown />
           </div>
@@ -482,8 +509,10 @@ function Importer({ open }: { open: (job: Job) => void }) {
           ) : (
             <p>
               {fixtures.length
-                ? "Only verified matches from Europe’s top five leagues are eligible."
-                : "No eligible fixtures in the local catalogue."}
+                ? "Verified matches come from Europe’s top five leagues."
+                : "No verified fixtures in the local catalogue."}{" "}
+              Any other permitted clip can run as an unverified tracking
+              preview.
             </p>
           )}
           {catalogue.provider ? (
@@ -579,8 +608,7 @@ function Importer({ open }: { open: (job: Job) => void }) {
               checked={rights}
               onChange={(e) => setRights(e.target.checked)}
             />
-            I confirm this footage matches the selected fixture and I have
-            permission to process it.
+            {rightsText(fixture)}
           </label>
         </fieldset>
         {error && <p role="alert">{error}</p>}
@@ -814,7 +842,13 @@ function Player({ job, report }: { job: Job; report: Report }) {
           width={report.width}
           height={report.height}
           duration={report.duration_ms / 1000}
-          label={job.synthetic ? "Synthetic demo preview" : "Broadcast preview"}
+          label={
+            job.synthetic
+              ? "Synthetic demo preview"
+              : job.fixture.unverified
+                ? "Unverified clip preview"
+                : "Broadcast preview"
+          }
           kits={kits}
           analyzed={!!ready}
           onError={() => setFailed(true)}

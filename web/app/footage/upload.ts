@@ -39,3 +39,21 @@ export function uploadQuery(
   if (analyze) query.set("analyze", "1");
   return query;
 }
+
+// The server owns the metadata of a submitted job. This copy drives the form.
+export const UNVERIFIED = {
+  key: "unverified",
+  unverified: true,
+  league: "",
+  season: "",
+  date: "",
+  home: "HOME",
+  away: "AWAY",
+  source: "Unverified",
+};
+
+export function rightsText(fixture?: { unverified?: boolean }) {
+  return fixture?.unverified
+    ? "I have permission to process this footage"
+    : "I confirm this footage matches the selected fixture and I have permission to process it.";
+}

@@ -184,7 +184,16 @@ async function checkFullscreen(page) {
     });
     await page.getByLabel("Selected footage").waitFor({ state: "attached" });
     assert.ok(await button("Upload and analyze").isDisabled());
+    await page.locator("#fixture").selectOption("unverified");
+    await page.getByText("Unverified", { exact: true }).waitFor();
+    await page.getByLabel("I have permission to process this footage").check();
+    assert.ok(await button("Upload and analyze").isEnabled());
     await page.locator("#fixture").selectOption("test-1");
+    assert.ok(!(await page.locator("#rights").isChecked()));
+    assert.equal(
+      await page.getByText("Unverified", { exact: true }).count(),
+      0,
+    );
     assert.ok(await button("Upload and analyze").isDisabled());
     await page.locator("#rights").check();
     await page.locator("#start").fill("2");

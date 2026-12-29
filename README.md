@@ -507,6 +507,11 @@ upload**. The original file stays unchanged. A missing model disables
 automatic analysis. The local preview can still work if your browser cannot
 play the original.
 
+To try any other soccer clip you are permitted to process, choose
+**Unverified clip (tracking preview only)**. It skips the fixture lookup, shows
+neutral HOME and AWAY names with an Unverified badge, and never assigns club
+labels. It names no league or season and is not evidence about any match.
+
 A small preflight request checks eligibility, local model availability when
 needed and worker availability before the file transfers. The upload repeats
 these checks. The catalogue combines local database entries and reviewed

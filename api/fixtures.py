@@ -20,6 +20,10 @@ LEAGUES = {
 }
 DEMO = dict(key="demo", league="Synthetic demo", season="Demo", home="Northbank FC",
             away="Harbour United", date="", source="Synthetic")
+# A tracking preview of any permitted clip. It names no club, league or season,
+# and is never listed among the verified fixtures.
+UNVERIFIED = dict(key="unverified", unverified=True, league="", season="", date="",
+                  home="HOME", away="AWAY", source="Unverified")
 
 # Reviewed finished league fixtures without a local event feed. Only public
 # metadata belongs here. Never accept fixture fields or URLs from the client.
