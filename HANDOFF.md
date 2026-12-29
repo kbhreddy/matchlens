@@ -43,7 +43,7 @@ screen size to 0–5. The footage browser journey passes.
    was found in 0 of 1,820 frames on the 49 s clip.
 2. Click-to-calibrate: the user marks pitch landmarks on a frame and existing
    camera motion carries them, so footage can feed a top-down view. The idea
-   follows [pitch-replay](https://github.com/Sujar-Henry/pitch-replay) (MIT).
+   follows [pitch-replay](docs/REFERENCE-PITCH-REPLAY.md), a guide, not code to copy.
 3. Connect that view to the Tactical Studio, then the V2.5 readiness checks.
 
 ## 6B.7 · RF-DETR Medium for people, YOLOX for the ball
