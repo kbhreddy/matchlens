@@ -18,6 +18,7 @@ include = [
     "tests/test_track_kits.py",
     "tests/test_lab_kits.py",
     "tests/benchmark_rfdetr.py",
+    "tests/test_player_detector.py",
     "tests/test_video_quality.py",
     "tests/tracking_matrix.py",
     "tests/test_tracking_matrix.py",

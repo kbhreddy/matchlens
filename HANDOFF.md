@@ -1,5 +1,62 @@
 # MatchLens V2.5 development handoff
 
+## 6B.7 · RF-DETR Medium for people, YOLOX for the ball
+
+RF-DETR Medium is now selectable for player, official and keeper boxes.
+**YOLOX stays the default.** Ball observations still come only from YOLOX and
+were identical in every frame of both clips. Person pairs at IoU ≥ 0.70 are
+suppressed, a standard NMS cut chosen after viewing all such episodes on
+these two development clips. Lower overlaps include real players in contact.
+
+Both detectors ran through `api.vision_worker` on identical frames: a CRF 18
+preview of the 49 s clip and the existing preview of the unverified 32 s
+clip, whose original was not available.
+
+| YOLOX → RF-DETR people | 49 s | Unverified 32 s |
+| --- | ---: | ---: |
+| Labelled people matched, four frames | 54/63 → 63/63 | Unlabelled |
+| Raw short returns | 143 → 97 | 42 → 18 |
+| Ledger visible short returns | 64 → 44 | 23 → 10 |
+| Measured-only short returns in the player | 65 → 51 | 24 → 10 |
+| Shown boxes | 25,620 → 28,557 | 16,082 → 16,882 |
+| YOLOX shown boxes with no RF-DETR box (IoU ≥ 0.3) | 651 | 99 |
+| Shown pairs at IoU ≥ 0.45 | 0 → 166 | 0 → 54 |
+| Shown pairs at IoU ≥ 0.70 | 0 → 0 | 0 → 0 |
+| Accepted ball frames | 0 → 0 | 45 → 45 |
+| Flagged cuts | 3 → 3 | 2 → 1 |
+
+Detector median on the Apple M5 Pro: YOLOX 49.8/49.9 ms on the CPU;
+RF-DETR on MPS plus YOLOX 74.6/74.1 ms. Whole-worker wall time rose from
+109 to 157 s and from 58 to 85 s.
+
+Why it is not the default:
+
+- It loses real people YOLOX shows, including an assistant referee, a
+  goalkeeper on the ground, a referee and a player on the ground. Many of the
+  651 boxes on the first clip are instead a club crest or one box over two
+  people, both YOLOX errors. The split has not been counted or labelled.
+- One player is still boxed twice at 21.242 s on the second clip.
+- It misses the hard cut at 11.130 s there, and one track ID appears on both
+  sides of it. Cut detection partly depends on person boxes.
+
+Weak-box recoveries fell from 628 to 169 and from 84 to 19. More strong boxes
+may explain it, or the 0.70 cut leaving two weak copies that block a unique
+match. This was not measured.
+
+The overlap pairs include real players in contact, such as the pair separated
+at 27.683 s, so that row is an upper bound on duplicates.
+
+The YOLOX path is unchanged: against `b1e6583` ledgers the gate reports 0
+newly hidden, joins or splits on both clips and identical counts. It still
+exits 1 on both: no improvement and below 95%, and on the first clip two
+visible flashes. The 32 s clip is now judged against its own pinned count of
+23, not the other clip's 456. The gate cannot compare two detectors: it exits 2 with
+`Measurements changed or missing at frame 0`.
+
+Next: label people in the windows where the detectors disagree, make cut
+detection independent of the person detector, and test more permitted
+broadcasts before reconsidering the default.
+
 ## 6B.6 · Multi-clip quality and kit separation
 
 Keep YOLOX as the default. Both test clips, source crops, private review

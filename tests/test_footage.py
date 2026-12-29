@@ -36,6 +36,29 @@ def provider_payload():
     }]}
 
 
+class WorkerCommandTests(unittest.TestCase):
+    ENV = {"PATH": "/bin", "HOME": "/home/x", "API_FOOTBALL_KEY": "secret",
+           "MATCHLENS_VISION_PYTHON": "/opt/rf/bin/python"}
+
+    def test_default_workers_keep_the_api_interpreter_and_a_bare_environment(self):
+        from api.footage import worker_command
+
+        python, env = worker_command("api.vision_worker", self.ENV)
+        self.assertEqual((python, env), (sys.executable, {"PATH": "/bin"}))
+
+    def test_only_the_selected_vision_worker_gets_the_optional_interpreter(self):
+        from api.footage import worker_command
+
+        chosen = dict(self.ENV, MATCHLENS_PLAYER_DETECTOR="rfdetr")
+        python, env = worker_command("api.vision_worker", chosen)
+        self.assertEqual(python, "/opt/rf/bin/python")
+        self.assertEqual(env["MATCHLENS_PLAYER_DETECTOR"], "rfdetr")
+        self.assertNotIn("API_FOOTBALL_KEY", env)
+        self.assertEqual(worker_command("api.video_worker", chosen)[0], sys.executable)
+        explicit = dict(self.ENV, MATCHLENS_PLAYER_DETECTOR="yolox")
+        self.assertEqual(worker_command("api.vision_worker", explicit)[0], sys.executable)
+
+
 class FootageCase(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ, {"API_FOOTBALL_KEY": ""}))

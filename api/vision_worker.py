@@ -1,6 +1,7 @@
 """Analyze the private preview and rejoin frames to the source clock, never to a roster."""
 
 import json
+import os
 import sys
 from collections import defaultdict
 from fractions import Fraction
@@ -15,6 +16,7 @@ from api.association import assign, stitch, torso
 from api.camera_motion import CameraMotion
 from api.detection import Kits, LabKits, Tracks, YoloX, graphic_ball, graphic_players, shirt_number
 from api.pitch_vision import PitchMapper, project
+from api.player_detector import WEIGHTS, RFDetrPeople, SplitDetector, selected
 from api.track_kits import split_tracklets, vote_kits
 
 
@@ -329,13 +331,21 @@ def recover(frames, reserves, boundaries=(), transforms=None):
             frames[k]["players"].append(weak)
 
 
+def build_detector(environ):
+    if selected(environ) == "yolox":
+        return YoloX(), "YOLOX + OpenCV"
+    people = RFDetrPeople(environ.get("MATCHLENS_RFDETR_WEIGHTS") or WEIGHTS)
+    return SplitDetector(people, YoloX()), "RF-DETR Medium players + YOLOX ball + OpenCV"
+
+
 def analyze(job: Path, demo: bool):
     cv.setNumThreads(4)
     ledger = json.loads((job / "frames.json").read_text())
     clock = Fraction(ledger["time_base"])
     pts = ledger["pts"]
     gaps = set(ledger["gap_indices"])
-    scene = Scene(None if demo else YoloX())
+    detector, method = (None, "OpenCV · synthetic") if demo else build_detector(os.environ)
+    scene = Scene(detector)
     frames = []
     reserves = []
     # Use a single FFmpeg binding in this subprocess. Only open the re-encoded
@@ -375,7 +385,7 @@ def analyze(job: Path, demo: bool):
             palette=(scene.kits if demo else scene.shirts).palette(),
             frames=frames,
             time_base=ledger["time_base"],
-            method="OpenCV · synthetic" if demo else "YOLOX + OpenCV",
+            method=method,
         )
     finally:
         video.release()

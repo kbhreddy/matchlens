@@ -19,6 +19,12 @@ BASELINE_SHA256 = "2feeedbf85ce274ab0e3d107349c7806a3c28d94244dfc821a7333d0b3a48
 BASELINE_6B5 = "939fdd1aaef861db562e849af383dc5f34e4a48832fcd1935db371beed38a538"
 HISTORICAL_SHORT = 456
 MIN_REDUCTION = 0.95
+# b1e6583 ledgers, each judged against its own clip's history. The unverified
+# 32 s clip has no older count, so its pinned baseline count is the reference.
+BASELINE_6B6 = {
+    "eae9d57e9d3375f545c641705e41a6cf2c31cdaba6a06b24d4ca6b7868c4ed0c": HISTORICAL_SHORT,
+    "e4b81e138111046c89b071087056c5e9dd24d93b7e81199683ce16cc97891b3b": 23,
+}
 
 
 class Metrics(TypedDict):
@@ -202,7 +208,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("analysis", type=Path)
     parser.add_argument("--baseline", required=True, type=Path)
-    baselines = {"f4fd004": BASELINE_SHA256, "1d9c360": BASELINE_6B5}
+    baselines = {
+        "f4fd004": {BASELINE_SHA256: HISTORICAL_SHORT},
+        "1d9c360": {BASELINE_6B5: HISTORICAL_SHORT},
+        "b1e6583": BASELINE_6B6,
+    }
     parser.add_argument("--baseline-revision", choices=baselines, default="f4fd004")
     parser.add_argument("--historical-short", type=int, default=HISTORICAL_SHORT)
     parser.add_argument("--min-reduction", type=float, default=MIN_REDUCTION)
@@ -212,7 +222,8 @@ def main(argv=None):
 
     try:
         data = args.baseline.read_bytes()
-        if sha256(data).hexdigest() != baselines[args.baseline_revision]:
+        reference = baselines[args.baseline_revision].get(sha256(data).hexdigest())
+        if reference is None:
             raise ValueError(f"Baseline digest mismatch for {args.baseline_revision}")
         if (
             args.historical_short != HISTORICAL_SHORT
@@ -227,7 +238,6 @@ def main(argv=None):
         except RecoveryMismatch as exc:
             after, delta = exc.metrics, exc.delta
         current = before["visible"]["short"]
-        reference = HISTORICAL_SHORT
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         print(f"tracking_gate error: {exc}", file=sys.stderr)
         return 2

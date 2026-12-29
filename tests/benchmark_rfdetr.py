@@ -68,6 +68,9 @@ def main():
     parser.add_argument("job", type=Path)
     parser.add_argument("--weights", type=Path, help="Local Medium weights. Omit for YOLOX.")
     parser.add_argument("--save", type=Path, help="New private file for raw detections")
+    parser.add_argument(
+        "--split", action="store_true", help="Medium people with the YOLOX ball, as in the worker"
+    )
     args = parser.parse_args()
     sys.addaudithook(offline)
     os.environ.update(
@@ -80,7 +83,14 @@ def main():
     import cv2 as cv
 
     cv.setNumThreads(4)
-    if args.weights:
+    if args.split:
+        from api.detection import YoloX
+        from api.player_detector import WEIGHTS, RFDetrPeople, SplitDetector
+
+        model = RFDetrPeople(args.weights or WEIGHTS)
+        detect = SplitDetector(model, YoloX()).detect
+        name = f"RF-DETR Medium people ({model.device}) + YOLOX ball"
+    elif args.weights:
         detect, name = medium(args.weights)
     else:
         from api.detection import YoloX

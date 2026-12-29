@@ -132,6 +132,22 @@ class TrackingGateTests(unittest.TestCase):
         ):
             self.gate(passage(1), passage(1, 1), *opts, status=0)
 
+    def test_a_revision_may_pin_one_baseline_per_clip(self):
+        opts = ("--baseline-revision", "b1e6583")
+        self.gate(passage(1), passage(1, 1), *opts, status=2)
+        digest = sha256(json.dumps(dict(frames=passage(1))).encode()).hexdigest()
+        with patch("tracking_gate.BASELINE_6B6", {"0" * 64: 456, digest: 1}):
+            report = self.gate(passage(1), passage(1, 1), *opts, status=0)
+        self.assertEqual(report["reference"], 1)
+
+    def test_a_clip_is_not_judged_against_another_clips_history(self):
+        # Two fewer of 24 short returns would read as 95.2% of the other clip's 456.
+        before, after = passage(24), passage(24, 2)
+        digest = sha256(json.dumps(dict(frames=before)).encode()).hexdigest()
+        with patch("tracking_gate.BASELINE_6B6", {digest: 24}):
+            report = self.gate(before, after, "--baseline-revision", "b1e6583")
+        self.assertIn("below required reduction", report["failures"])
+
     def test_cannot_substitute_a_baseline_or_relax_the_target(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "substitute"

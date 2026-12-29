@@ -56,6 +56,18 @@ def analysis_available():
                 and (PROJECT_ROOT / "data/local/models/yolox.onnx").is_file())
 
 
+def worker_command(module, environ):
+    """Interpreter and environment for one worker. Secrets never cross over."""
+    keys = ("PATH", "SYSTEMROOT", "TEMP", "TMP")
+    python = sys.executable
+    if module == "api.vision_worker" and environ.get("MATCHLENS_PLAYER_DETECTOR"):
+        # Torch needs HOME and may live in a separate optional environment.
+        keys += ("HOME", "MATCHLENS_PLAYER_DETECTOR", "MATCHLENS_RFDETR_WEIGHTS")
+        if environ["MATCHLENS_PLAYER_DETECTOR"] != "yolox":
+            python = environ.get("MATCHLENS_VISION_PYTHON") or python
+    return python, {k: environ[k] for k in keys if k in environ}
+
+
 @dataclass
 class Job:
     fixture: dict
@@ -89,9 +101,9 @@ class Job:
                     **self.result)
 
     async def command(self, module, *args, timeout=120):
-        env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "TEMP", "TMP") if k in os.environ}
+        python, env = worker_command(module, os.environ)
         process = await asyncio.create_subprocess_exec(
-            sys.executable, "-m", module, self.temp.name, *args, cwd=PROJECT_ROOT, env=env,
+            python, "-m", module, self.temp.name, *args, cwd=PROJECT_ROOT, env=env,
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL)
         try:

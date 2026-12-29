@@ -610,6 +610,24 @@ PYTHONPATH=. .venv/bin/python tests/benchmark_rfdetr.py "$job"
 python tests/benchmark_rfdetr.py "$job" --weights reports/rf-detr-medium.pth
 ```
 
+**Optional: RF-DETR Medium for people.** YOLOX is the default. The same
+disposable environment can detect players, officials and keepers with
+RF-DETR Medium while YOLOX still supplies every ball observation. Add
+`numpy`, `scipy`, `Pillow` and `av` at the versions in
+`requirements-video.txt`, put the pinned Medium weights at
+`data/local/models/rf-detr-medium.pth`, then start the API with
+
+```sh
+MATCHLENS_PLAYER_DETECTOR=rfdetr \
+MATCHLENS_VISION_PYTHON=/path/to/rf-env/bin/python python -m api
+```
+
+`MATCHLENS_RFDETR_WEIGHTS` overrides the weights path. A missing package or
+wrong file fails the analysis; it never falls back silently. Only the Medium
+model is used (Apache-2.0). The PML 1.0 sizes need `rfdetr[plus]`, which
+MatchLens does not use. To time the combination, pass `--split` to the
+benchmark above.
+
 **Checking a private broadcast.** Frame coverage counts analyzed samples
 with any detection, ball observation or mapped person. A referee may count
 as a person. To check accuracy, label frames independently of the overlay.

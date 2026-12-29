@@ -1,0 +1,117 @@
+"""Optional RF-DETR Medium person detector, kept apart from ball detection.
+
+Importing this module needs no CV package. Torch and rfdetr load only when the
+detector is selected. Medium and its COCO weights are Apache-2.0. The PML 1.0
+sizes live in the separate rfdetr[plus] package and are never used.
+"""
+
+import sys
+from hashlib import file_digest
+from pathlib import Path
+
+MEDIUM = "749ff6071828aaffac63e204c4f4135ed3d6cdae4d702e086c360edc3b5768c8"
+WEIGHTS = Path(__file__).resolve().parents[1] / "data/local/models/rf-detr-medium.pth"
+STRONG, WEAK = 0.28, 0.10
+# RF-DETR has no NMS. Above this overlap two boxes cover the same region and
+# cannot separate two people. Lower overlaps include real players in contact.
+DUPLICATE_IOU = 0.7
+
+
+def _iou(a, b):
+    width = max(0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+    height = max(0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    shared = width * height
+    return shared / (a[2] * a[3] + b[2] * b[3] - shared)
+
+
+def distinct(boxes, kept=()):
+    """Drop repeats of a better-scored box. `kept` suppresses but is not returned."""
+    out = []
+    for box in sorted(boxes, key=lambda b: -b[4]):
+        if all(_iou(box, other) < DUPLICATE_IOU for other in (*kept, *out)):
+            out.append(box)
+    return out
+
+
+def people_boxes(rows, width, height, *, weak):
+    """Frame-clipped (x, y, w, h, score) boxes. Every other class is ignored."""
+    strong, reserve = [], []
+    for (left, top, right, bottom), name, score in rows:
+        if name != "person" or score < (WEAK if weak else STRONG):
+            continue
+        x, y = max(0, round(left)), max(0, round(top))
+        w, h = min(width, round(right)) - x, min(height, round(bottom)) - y
+        if w <= 0 or h <= 0:
+            continue
+        if score < STRONG:
+            reserve.append((x, y, w, h, round(float(score), 5)))
+        else:
+            strong.append((x, y, w, h, round(float(score), 3)))
+    return strong, reserve
+
+
+def selected(environ):
+    """YOLOX unless asked. An unknown name fails instead of silently falling back."""
+    name = environ.get("MATCHLENS_PLAYER_DETECTOR") or "yolox"
+    if name not in ("yolox", "rfdetr"):
+        raise ValueError("Unknown player detector")
+    return name
+
+
+class SplitDetector:
+    """People from one detector, balls from another. Neither reads the other's class."""
+
+    def __init__(self, players, balls):
+        self.players, self.balls = players, balls
+
+    def detect(self, image, *, reserve=None):
+        weak = []
+        people, _ = self.players.detect(image, reserve=None if reserve is None else weak)
+        people = distinct(people)
+        if reserve is not None:
+            reserve.extend(distinct(weak, people))
+        _, balls = self.balls.detect(image)
+        return [people, balls]
+
+
+def _offline(event, _args):
+    if event in ("socket.connect", "socket.getaddrinfo", "socket.sendto"):
+        raise PermissionError("Local inference only")
+
+
+class RFDetrPeople:
+    """Local Medium COCO weights only, on MPS when available."""
+
+    def __init__(self, weights=WEIGHTS):
+        with Path(weights).open("rb") as f:
+            if file_digest(f, "sha256").hexdigest() != MEDIUM:
+                raise ValueError("Expected the official RF-DETR Medium COCO weights")
+        sys.addaudithook(_offline)
+
+        import cv2 as cv
+        import torch  # pyright: ignore[reportMissingImports]
+        from rfdetr import RFDETRMedium  # pyright: ignore[reportMissingImports]
+
+        self.cv, self.torch = cv, torch
+        torch.set_num_threads(4)
+        self.device = "mps" if torch.backends.mps.is_available() else "cpu"
+        model = RFDETRMedium(pretrain_weights=str(Path(weights).resolve()), device=self.device)
+        self.predictor = model.inference(
+            compile_backend="torchscript", batch_size=1, dtype="float32"
+        )
+
+    def detect(self, image, *, reserve=None):
+        height, width = image.shape[:2]
+        with self.torch.inference_mode():
+            found = self.predictor.predict(
+                self.cv.cvtColor(image, self.cv.COLOR_BGR2RGB),
+                threshold=WEAK - 1e-5,
+                include_source_image=False,
+            )
+        if isinstance(found, list):
+            (found,) = found
+        rows = zip(found.xyxy.tolist(), found.data["class_name"], found.confidence, strict=True)
+        people, weak = people_boxes(rows, width, height, weak=reserve is not None)
+        if reserve is not None:
+            reserve.extend(weak)
+        return [people, []]
