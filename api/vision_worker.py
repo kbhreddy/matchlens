@@ -167,6 +167,7 @@ class Scene:
         self.mapper = PitchMapper()
         self.ball = None
         self.players = []
+        self.bodies = []
         self.matrix = None
 
     def frame(self, image, ms, pts, gap, reserve=None) -> Frame:
@@ -212,11 +213,13 @@ class Scene:
                     self.reset()
                     affine = self.camera.update(image, players)
                     cut = True
+                bodies = players
                 if isinstance(self.detector, SplitDetector):
+                    bodies = []
                     players, candidates, samples = without_body_crops(
-                        players, candidates, samples, self.players
+                        players, candidates, samples, self.bodies, bodies, ms
                     )
-                self.players, self.matrix = players, matrix
+                self.players, self.bodies, self.matrix = players, bodies, matrix
                 features = [torso(image, p) for p in players]
                 self.transforms[ms] = self.tracks.update(players, ms, features, affine)
                 self.kits.confirm(players, candidates, ms)

@@ -2,6 +2,7 @@
 
 import tempfile
 import unittest
+from importlib.util import find_spec
 from pathlib import Path
 from unittest import mock
 
@@ -90,6 +91,107 @@ class BodyCropTests(unittest.TestCase):
             players, ["A", "A", "B"], [1, 2, 3], self.previous
         )
         self.assertEqual(result[0], players)
+
+
+class SplitBodyTests(unittest.TestCase):
+    """One body returned as two part boxes, with no full box in the current frame."""
+
+    def setUp(self):
+        def box(x, y, w, h, team="A"):
+            return dict(x=x, y=y, w=w, h=h, team=team, score=0.5)
+
+        self.box = box
+        self.full = box(123, 413, 25, 77)
+        self.top = box(122, 413, 21, 43)
+        self.legs = box(123, 432, 24, 57)
+
+    def kept(self, players, previous):
+        return player_detector.without_body_crops(
+            players, list(range(len(players))), list(range(len(players))), previous
+        )
+
+    def test_keeps_the_measured_feet_fragment_in_any_order_and_scale(self):
+        for scale in (1, 3):
+            full, top, legs = [
+                dict(p, **{k: scale * p[k] for k in ("x", "y", "w", "h")})
+                for p in (self.full, self.top, self.legs)
+            ]
+            self.assertEqual(self.kept([top, legs], [full]), ([legs], [1], [1]))
+            self.assertEqual(self.kept([legs, top], [full]), ([legs], [0], [0]))
+
+    def test_keeps_two_players_without_single_body_evidence(self):
+        far = self.box(400, 100, 25, 77)
+        for players, previous in (
+            ([self.top, self.legs], []),
+            ([self.top, self.legs], [far]),
+            # Two boxes already touched this region, so two people were there.
+            ([self.top, self.legs], [self.full, self.box(135, 420, 25, 70)]),
+            # The pair reaches beyond the earlier head or feet.
+            ([dict(self.top, y=400), self.legs], [self.full]),
+            ([self.top, dict(self.legs, y=445)], [self.full]),
+            # Off centre, as with a second player stepping out sideways.
+            ([self.top, dict(self.legs, x=133)], [self.full]),
+            ([self.top, dict(self.legs, team="B")], [self.full]),
+            ([dict(self.top, team=None), dict(self.legs, team=None)], [self.full]),
+            # Near full height boxes are two bodies.
+            ([dict(self.top, h=70), dict(self.legs, y=420, h=69)], [self.full]),
+            # Parts of one body overlap or meet.
+            ([dict(self.top, h=25), dict(self.legs, y=450, h=39)], [self.full]),
+        ):
+            self.assertEqual(self.kept(players, previous)[0], players)
+
+    def test_a_narrow_upper_part_may_sit_to_one_side_of_the_body(self):
+        top = self.box(119, 413, 20, 43)
+        self.assertEqual(self.kept([top, self.legs], [self.full])[0], [self.legs])
+
+    def test_keeps_two_players_whose_boxes_only_touch_side_by_side(self):
+        body = self.box(0, 0, 40, 100)
+        players = [self.box(0, 0, 21, 60), self.box(20, 40, 20, 60)]
+        self.assertEqual(self.kept(players, [body])[0], players)
+
+    def test_a_split_that_persists_stops_being_suppressed(self):
+        previous, shown = [self.full], []
+        for n in range(30):
+            history = []
+            players = [dict(self.top), dict(self.legs)]
+            result = player_detector.without_body_crops(
+                players, [0, 1], [0, 1], previous, history, n * 40
+            )
+            shown.append(len(result[0]))
+            previous = history
+        # Bridged for at most 180 ms, then both measurements stay visible.
+        self.assertEqual(shown, [1] * 5 + [2] * 25)
+
+    def test_a_third_box_in_contact_blocks_suppression(self):
+        players = [self.top, self.legs, self.box(140, 420, 25, 70, "B")]
+        self.assertEqual(self.kept(players, [self.full])[0], players)
+
+    @unittest.skipUnless(find_spec("cv2"), "The tracker needs OpenCV")
+    def test_one_identity_through_split_partial_and_full_frames(self):
+        from api.detection import Tracks
+
+        tracks, previous, seen = Tracks(), [], []
+        partial = self.box(120, 433, 26, 56)
+        frames = [[self.full], [self.top, self.legs], [partial], [self.box(117, 415, 27, 75)]]
+        for n, boxes in enumerate(frames):
+            players = self.kept([dict(p) for p in boxes], previous)[0]
+            tracks.update(players, n * 40, [None] * len(players), None)
+            previous = players
+            seen.append([p["id"] for p in players])
+        self.assertEqual(seen, [seen[0]] * 4)
+
+    def test_a_split_lasting_two_frames_stays_one_box(self):
+        previous = [self.full]
+        for dx in (0, 2):
+            players = [dict(p, x=p["x"] + dx) for p in (self.top, self.legs)]
+            history = []
+            result = player_detector.without_body_crops(
+                players, [0, 1], [0, 1], previous, history, dx * 20
+            )
+            self.assertEqual(result[0], players[1:])
+            previous = history
+        # The remembered body is evidence only. It moves with the measured feet.
+        self.assertEqual((previous[0]["h"], previous[0]["y"]), (77, 412))
 
 
 class SplitDetectorTests(unittest.TestCase):

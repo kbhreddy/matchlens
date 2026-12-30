@@ -15,6 +15,9 @@ STRONG, WEAK = 0.28, 0.10
 # RF-DETR has no NMS. Above this overlap two boxes cover the same region and
 # cannot separate two people. Lower overlaps include real players in contact.
 DUPLICATE_IOU = 0.7
+# A remembered body may explain a continuing split only this long, matching the
+# display bridge. After that both measurements are shown.
+SPLIT_BRIDGE_MS = 180
 
 
 def _iou(a, b):
@@ -33,18 +36,25 @@ def distinct(boxes, kept=()):
     return out
 
 
-def without_body_crops(players, candidates, samples, previous):
-    """Keep an isolated player's full measurement when RF-DETR also finds the legs.
+def without_body_crops(players, candidates, samples, previous, history=None, ms=0):
+    """Keep one measurement for an isolated player that RF-DETR returned twice.
 
-    Only consider a centred crop with nearly the same feet. Nested people
-    in contact can otherwise look similar, even with matching kits. Require
-    exactly one overlapping observation in the preceding frame of this shot.
+    `history` receives the boxes to pass as `previous` next frame. After a split
+    it holds the earlier body size at the measured feet, never for display.
+
+    For a full box plus the legs, only consider a centred crop with nearly the
+    same feet. Nested people in contact can otherwise look similar, even with
+    matching kits. Require exactly one overlapping observation in the preceding
+    frame of this shot.
     """
     if not previous:
+        if history is not None:
+            history.extend(players)
         return players, candidates, samples
     boxes = [(p["x"], p["y"], p["w"], p["h"]) for p in players]
-    history = [(p["x"], p["y"], p["w"], p["h"]) for p in previous]
-    drop = set()
+    seen = [(p["x"], p["y"], p["w"], p["h"]) for p in previous]
+    split = _split_upper_parts(players, boxes, previous, ms)
+    drop = set(split)
     for i, (x, y, w, h) in enumerate(boxes):
         team = players[i]["team"]
         if not team:
@@ -61,14 +71,70 @@ def without_body_crops(players, candidates, samples, previous):
                 continue
             if any(_iou(boxes[i], b) for k, b in enumerate(boxes) if k not in (i, j)):
                 continue
-            overlaps = [value for b in history if (value := _iou(boxes[i], b))]
+            overlaps = [value for b in seen if (value := _iou(boxes[i], b))]
             if len(overlaps) == 1 and overlaps[0] >= 0.5:
                 drop.add(j)
+    if history is not None:
+        bodies = dict(split.values())
+        for i, p in enumerate(players):
+            if i in drop:
+                continue
+            if i in bodies:
+                earlier = previous[bodies[i]]
+                w, h = earlier["w"], earlier["h"]
+                x, y = round(p["x"] + p["w"] / 2 - w / 2), p["y"] + p["h"] - h
+                since = earlier.get("split_since", ms)
+                p = dict(p, x=x, y=y, w=w, h=h, split_since=since)
+            history.append(p)
     return (
         [p for i, p in enumerate(players) if i not in drop],
         [c for i, c in enumerate(candidates) if i not in drop],
         [s for i, s in enumerate(samples) if i not in drop],
     )
+
+
+def _split_upper_parts(players, boxes, previous, ms):
+    """Map each surplus upper part to (its lower part, the earlier box's index).
+
+    With no full box in this frame, the preceding frame is the only evidence.
+    Exactly one box was there, and the pair still spans its head and feet.
+    """
+    history = [(p["x"], p["y"], p["w"], p["h"]) for p in previous]
+    split = {}
+    for i, upper in enumerate(boxes):
+        team = players[i]["team"]
+        if not team:
+            continue
+        for j, lower in enumerate(boxes):
+            if players[j]["team"] != team or lower[1] <= upper[1] or not _iou(upper, lower):
+                continue
+            # Parts of one body are stacked in one column. Boxes that only
+            # touch at their sides are two people.
+            shared = min(upper[0] + upper[2], lower[0] + lower[2]) - max(upper[0], lower[0])
+            if shared < 0.8 * min(upper[2], lower[2]):
+                continue
+            near = [k for k, b in enumerate(history) if _iou(upper, b) or _iou(lower, b)]
+            if len(near) != 1 or ms - previous[near[0]].get("split_since", ms) > SPLIT_BRIDGE_MS:
+                continue
+            x, y, w, h = body = history[near[0]]
+            left, top = min(upper[0], lower[0]), upper[1]
+            right = max(upper[0] + upper[2], lower[0] + lower[2])
+            bottom = lower[1] + lower[3]
+            union = (left, top, right - left, bottom - top)
+            if not (
+                max(upper[3], lower[3]) <= 0.8 * h
+                and abs(top - y) <= 0.05 * h
+                and abs(bottom - (y + h)) <= 0.05 * h
+                # A part is narrower than the body and need not be centred on it.
+                and all(min(c[0] + c[2], x + w) - max(c[0], x) >= 0.8 * c[2]
+                        for c in (upper, lower))
+                and _iou(union, body) >= DUPLICATE_IOU
+            ):
+                continue
+            if not any(_iou(union, b) for k, b in enumerate(boxes) if k not in (i, j)):
+                # The lower box holds the feet, so the measured pitch point survives.
+                split[i] = (j, near[0])
+    return split
 
 
 def people_boxes(rows, width, height, *, weak):
