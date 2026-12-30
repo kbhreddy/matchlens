@@ -1,5 +1,34 @@
 # MatchLens V2.5 development handoff
 
+## 6B.10 · One player, one identity
+
+Codex final review: accepted on 2026-12-30.
+
+- **Cause.** At 11.605 s on the 32 s clip RF-DETR returned one player as a
+  head-and-torso box and a legs box. The older rule needs a full box in the
+  same frame. The extra box took the ID and the legs started a new one.
+- **Fix.** `without_body_crops` also uses the preceding frame's single body.
+  Parts must be stacked and span its head and feet. The measured feet box is
+  kept. Earlier body size is carried as evidence only, for at most 180 ms.
+- **Saved replays.** The old rule reproduces 6B.9 on all three clips. The new
+  rule removes one box (32 s clip, IDs 132 to 131) and changes nothing else.
+  A live re-encoded 32 s upload kept one ID through the passage.
+- **Preview.** Written with its index first, so the player starts in one pass.
+- **Media cancellations.** The owner approved a narrow rule:
+  `web/tests/media-policy.js`, checked by `media-cancellations.mjs` and used by
+  `web/tests/strict.js`. Only Chrome's index jump on a local file and its drop
+  of a paused preview download are expected, with matching evidence.
+- **Verified.** 443 Python and 128 web tests pass. Strict flow exit 0 on the
+  synthetic demo (1 raw, 0 unexpected) and the 32 s clip (2 raw, 0 unexpected).
+  An injected connection reset exits 1.
+- **Outstanding: the 95% tracking gate is not met.** f3918f3 and 44169b4 exit 2
+  on the 49 s and 32 s clips, with no short-return gain. Not relaxed.
+- **Limits.** Not covered: a split after a partial box, side-by-side fragments,
+  a split with no preceding body, or one lasting over 180 ms. Persistence is
+  tested synthetically only, as is the seek-triggered cancellation window. Two
+  stacked same-kit players seen as one box can still be merged for up to 180 ms.
+  `strict.js` is not in CI.
+
 ## 6B.9 · Goal clip end to end, and a ball ring that is measured
 
 - **Goal clip.** An owner-supplied 40 s clip ran through the real upload page

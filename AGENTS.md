@@ -24,6 +24,14 @@ Use independent clips, inspect the complete rendered timeline and the first-run
 flow, note problem timestamps and change the approach after a failed fix.
 Report limitations even when automated checks pass.
 
+## Automated UI Verification (Playwright First)
+Whenever any UI, overlay, or upload-flow change is made—or before calling a batch done—you MUST verify it yourself using Playwright instead of asking me to test manually:
+1. Start the local MatchLens web server (or reuse the running one) and open it in Playwright.
+2. Walk through the actual user flow: upload/select a clip -> trigger analysis -> verify playback, smooth overlay rendering, and Tactical Studio controls.
+3. Fail the check immediately if there are any console errors, uncaught page errors, failed network requests, or broken UI states. The only expected request failures are Chrome's own media cancellations that `web/tests/media-policy.js` recognizes: the jump to a local file's index, and the drop of a paused preview download. Each needs matching evidence, loaded metadata, no media error and, for the player, working playback and seeking. Report raw and unexpected counts. Never ignore `ERR_ABORTED` generally, and change the rule only with a reproduction, a failing test and the owner's approval. Run it with `cd web && node tests/strict.js`.
+4. Capture and save both a **desktop** (`1440x900`) and **phone** (`390x844`) screenshot under `reports/<batch>/` and inspect them visually for overlapping labels, clipped controls, or stray boxes.
+5. Report only what Playwright actually ran, what passed/failed, and the saved screenshot paths.
+
 ## One lead at a time
 
 - The active assistant owns integration, checkpoint writes and commits.

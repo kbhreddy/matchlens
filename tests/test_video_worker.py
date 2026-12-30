@@ -230,6 +230,16 @@ class VideoWorkerTests(unittest.TestCase):
         with av.open(self.job / "preview.mp4") as preview:
             self.assertEqual(preview.duration, 240000)
 
+    def test_preview_index_precedes_media_so_browsers_need_one_pass(self):
+        self.movie(range(0, 240, 40))
+        self.worker()
+        data = (self.job / "preview.mp4").read_bytes()
+        atoms, offset = [], 0
+        while offset < len(data):
+            atoms.append(data[offset + 4:offset + 8])
+            offset += int.from_bytes(data[offset:offset + 4])
+        self.assertLess(atoms.index(b"moov"), atoms.index(b"mdat"))
+
     def test_cut_between_samples_skips_preroll_and_clips_last_duration(self):
         self.movie(range(2000, 70000, 700), rate=Fraction(10, 7))
         report = self.worker(1)

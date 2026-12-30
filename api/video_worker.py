@@ -266,7 +266,11 @@ def _preview(job: Path, source: InputContainer, start: int, *, crop: bool) -> di
     pts: list[int] = []
     progress = int((job / "progress.txt").read_text())
     final_ticks = 0
-    with av.open(job / "preview.mp4", "w", format="mp4") as output:
+    # The index goes first. Chrome otherwise abandons its first request to fetch
+    # it from the end, which shows as a failed media request.
+    with av.open(
+        job / "preview.mp4", "w", format="mp4", options={"movflags": "+faststart"}
+    ) as output:
         # Preserve moving detail while leaving headroom under the 128 MiB file
         # limit. At 15 Mb/s a full minute plus one buffer is about 109 MiB.
         target = output.add_stream(
