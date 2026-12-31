@@ -203,6 +203,9 @@ def _filters(frame: av.VideoFrame, sar: float, top: int, bottom: int) -> tuple[G
     return graph, width, height
 
 
+NEARBY = 30  # steps examined on each side of a long one
+
+
 def gap_indices(pts, clock):
     """Recognise repeated short frame durations in variable-rate recordings."""
     intervals = [b - a for a, b in pairwise(pts)]
@@ -215,8 +218,22 @@ def gap_indices(pts, clock):
         if count >= 10 and count * step >= duration / 10
         and step <= typical * 2 and step * clock <= 0.05
     }
-    return [i for i, step in enumerate(intervals, 1)
-            if step > 1.5 * typical and step not in recurring]
+    # A long step is ordinary only if both neighbouring stretches step nearly as
+    # long, as in an uneven screen recording. A slower section elsewhere in the
+    # clip cannot excuse it. Neighbours that are drops themselves cannot vouch for
+    # one, so a quartile past that, or past 50 ms, leaves the median in charge.
+    def usual(nearby):
+        upper = sorted(nearby)[(len(nearby) - 1) * 3 // 4]
+        return upper if upper <= typical * 1.5 and upper * clock <= 0.05 else typical
+
+    gaps = []
+    for n, step in enumerate(intervals):
+        if step <= 1.5 * typical or step in recurring:
+            continue
+        sides = intervals[max(0, n - NEARBY):n], intervals[n + 1:n + 1 + NEARBY]
+        if step > 1.5 * min((usual(side) for side in sides if side), default=typical):
+            gaps.append(n + 1)
+    return gaps
 
 
 def _preview(job: Path, source: InputContainer, start: int, *, crop: bool) -> dict:

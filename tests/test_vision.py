@@ -560,6 +560,30 @@ class Observations(unittest.TestCase):
             tracks.update(people, ms)
             self.assertEqual(people[0]["id"], 1)
 
+    @unittest.skipUnless(find_spec("av"), "gap flags come from the video worker")
+    def test_identity_survives_timing_jitter_but_not_missing_footage(self):
+        from fractions import Fraction
+
+        from api.video_worker import gap_indices
+
+        field = np.full((180, 400, 3), [30, 120, 40], np.uint8)
+        detector = Mock()
+        detector.detect.return_value = [(28, 31, 12, 30, 0.9)], []
+        steps = [4, 4, 4, 2, 3, 1, 2, 3, 4, 1, 2, 3] * 3 + [5]
+        steps += steps[:12] + [30] + steps[:12]
+        pts = [0]
+        for step in steps:
+            pts.append(pts[-1] + step)
+        flags = set(gap_indices(pts, Fraction(1, 120)))
+        scene = Scene(detector)
+        ids = [
+            p["id"]
+            for i, at in enumerate(pts)
+            for p in scene.frame(field, round(at * 1000 / 120), at, i in flags)["players"]
+        ]
+        drop = len(steps) - 12
+        self.assertEqual(ids, [1] * drop + [2] * (len(pts) - drop))
+
     def test_scene_resets_and_missing_ball(self):
         field = np.full((180, 400, 3), [30, 120, 40], np.uint8)
         detector = Mock()

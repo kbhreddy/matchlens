@@ -118,6 +118,74 @@ class VideoWorkerTests(unittest.TestCase):
         self.assertEqual(report["gaps"], 1)
         self.assertEqual([v*Fraction(ledger["time_base"])*1000 for v in ledger["pts"]], points)
 
+    def test_long_side_of_a_mixed_cadence_is_not_missing_footage(self):
+        from api.video_worker import gap_indices
+
+        def gaps(steps):
+            points = [0]
+            for step in steps:
+                points.append(points[-1] + step)
+            return gap_indices(points, Fraction(1, 120))
+
+        # A screen recording: steps jitter in 1/120 s. The median is 25 ms but
+        # well over a quarter of the steps are 33 ms, so 42 ms is ordinary.
+        mixed = [4, 4, 4, 2, 3, 1, 2, 3, 4, 1, 2, 3] * 10
+        self.assertEqual(gaps([*mixed, 5, *mixed]), [])
+        self.assertEqual(gaps([*mixed, 6, *mixed]), [])
+        # Longer than one and a half of the common long step is still a drop.
+        for drop in (7, 12, 40):
+            self.assertEqual(gaps([*mixed, drop, *mixed]), [len(mixed) + 1])
+
+    def test_frequent_loss_never_becomes_the_cadence(self):
+        from api.video_worker import gap_indices
+
+        def gaps(steps):
+            points = [0]
+            for step in steps:
+                points.append(points[-1] + step)
+            return len(gap_indices(points, Fraction(1, 1000)))
+
+        # More than a quarter of the steps are losses. None of them is a cadence.
+        self.assertEqual(gaps([40, 40, 80] * 40), 40)
+        self.assertEqual(gaps([40] * 70 + [120] * 30), 30)
+        self.assertEqual(gaps([40, 40, 40, 100, 100]), 2)
+        self.assertEqual(gaps([40, 40, 40, 80] * 40 + [80]), 41)
+
+    def test_a_cadence_change_elsewhere_never_hides_a_drop(self):
+        from api.video_worker import gap_indices
+
+        def gaps(steps):
+            points = [0]
+            for step in steps:
+                points.append(points[-1] + step)
+            return gap_indices(points, Fraction(1, 1000))
+
+        steady, slower = [20] * 100, [40] * 100
+        drop = [*steady, 60, *steady]
+        self.assertEqual(gaps(drop), [101])
+        self.assertEqual(gaps([*drop, *slower]), [101])
+        self.assertEqual(gaps([*slower, *drop, *steady]), [201])
+        self.assertEqual(gaps([*slower, *steady, *steady, 60]), [301])
+        self.assertEqual(gaps([60, *steady, *steady, *slower]), [1])
+        self.assertEqual(gaps([*drop, 60, *steady, *slower]), [101, 202])
+
+    def test_drops_in_a_short_burst_cannot_vouch_for_each_other(self):
+        from api.video_worker import gap_indices
+
+        def gaps(steps):
+            points = [0]
+            for step in steps:
+                points.append(points[-1] + step)
+            return [points[i] - points[i - 1]
+                    for i in gap_indices(points, Fraction(1, 1000))]
+
+        steady, lossy = [25] * 300, [25, 25, 50]
+        self.assertEqual(gaps([*steady, *lossy * 20, *steady]), [50] * 20)
+        self.assertEqual(
+            gaps([*steady, *lossy * 10, 74, *lossy * 10, *steady]),
+            [50] * 10 + [74] + [50] * 10,
+        )
+
     def test_cadence_rule_never_hides_rare_long_or_wide_drops(self):
         from api.video_worker import gap_indices
 

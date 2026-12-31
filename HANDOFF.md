@@ -1,5 +1,81 @@
 # MatchLens V2.5 development handoff
 
+## 6B.12 · Identity through irregular timing (31 December 2026, checkpoint)
+
+Codex completed its independent review and approved 6B.12 as a development
+checkpoint; the owner authorised its commit and push. An independent review by a
+different Claude model had also found no material problems. This is not a
+release: the limits under "Still failing" and "Known failure" stand.
+
+**Cause.** Test-2 is a screen recording whose frame steps jitter in 1/120 s.
+`gap_indices` called a step missing footage above 1.5 times the median (25 ms),
+so ordinary 42 to 58 ms steps were flagged, and every flag reset tracking. On
+identical detections the flags alone took IDs from 75 to 478.
+
+**Fix (corrected after Codex review).** A step the old rule flagged is now
+forgiven only if both neighbouring stretches, 30 steps each, show a step that
+long is ordinary (upper quartile, at most 1.5 times the median and 50 ms). So it
+never adds a reset the old rule lacked. The first version used one quartile for
+the whole clip: Codex showed a later 40 ms section hiding a 60 ms drop in 20 ms
+footage. A second independent review then showed drops in a short burst vouching
+for each other. Both have failing-first tests. The 150 ms reset and visual cuts
+are unchanged.
+
+**Limits of the rule.** Jitter and loss can carry identical timestamps; a step
+up to 2.25 times the median (never over 75 ms) can be read as jitter. The window
+and cap were chosen with the six local clips in view. Where the slow rate is the
+clip's majority, a drop in the faster part is judged by the median, as before.
+
+| Test-2 | Before | After |
+| --- | ---: | ---: |
+| Timing flags | 35 | 1 (58 ms) |
+| Track IDs | 478 | 91 |
+| IDs first seen on formerly flagged frames | 388 | 16 |
+| Shown short returns | 8 | 7 |
+| Shown interruptions | 10 | 18 |
+| Shown boxes (lost/gained) | | 18 / 139 |
+
+Test-1 flags fall 4 to 0 with identical output. first, second, goal and test-3
+get identical flags, so their analysis is unchanged. Ball readings unchanged.
+Fresh uploads of the three holdouts match the replayed results exactly.
+Interruptions rise because a track that lasts can now have gaps.
+
+**Known failure.** In the Test-2 tackle, white 9 is carried by a second track
+(35, born from a one-frame stray box) from about 12.4 to 13.4 s, then returns.
+Flag resets used to hide this kind of revival. Identity accuracy is unmeasured;
+other revived tracks were judged by eye, one at the frame edge only as probable.
+
+**Re-verified 31 December (second pass).** 579911c and the current rule were
+replayed on identical saved detections for all six clips. Only Test-1 and Test-2
+flags differ. Across the 34 Test-2 resets removed, 374 of 391 shown boxes keep
+their ID (0 of 348 before), and frame inspection found the same person each time.
+Test-1 output is identical. Box counts: 3 more measured boxes on Test-2, none
+lost. Ball readings identical. All four pinned gates exit 2 with the same short
+returns (44 and 10) on both versions. Test-3 continuity metrics cannot be
+computed on either version.
+
+**Still failing.** 95% tracking gate. Strict browser check on holdouts:
+raw/expected/unexpected 8/2/6, 4/2/2, 6/2/4, exit 1, media cancellations only
+(earlier run of the same code 7/2/5, 4/2/2, 5/2/3); synthetic demo exit 0.
+459 Python and 133 web tests, Ruff, Pyright, typecheck, build and diff check
+pass. Pitch position still unavailable.
+
+**Open test notes from review.** The 30-tick drop in
+`test_identity_survives_timing_jitter_but_not_missing_footage` exceeds 150 ms,
+so that half would pass without the flag. The mixed-cadence test treats a lone
+50 ms step in jittery 25 ms footage as ordinary, which could be one lost frame.
+The `gap_indices` docstring describes only the old rule.
+
+**Pitch Replay** `ad04c01` (`extract/shots.py`, `extract/track.py`): cuts come
+from picture content, not timestamps; its tracker assumes a steady rate and
+resets per shot. We keep that separation; nothing was copied. It offers no
+rule for jittered timestamps.
+
+**Next.** Verify CI for the pushed checkpoint, then 6B.13: stale-track revival
+in overlaps, stopping for Codex review before any commit.
+Evidence (local only): `reports/6b12-close/`, `reports/6b12-final/index.html`; earlier `reports/6b12/`.
+Corrected real-clip output is identical to the uncorrected 6B.12 output.
+
 ## 6B.11 accepted as a development checkpoint (30 December 2026)
 
 Codex final review accepted 6B.11 and the owner approved committing and pushing
