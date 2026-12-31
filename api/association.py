@@ -22,6 +22,52 @@ def assign(costs):
     ]
 
 
+def _is_crop(crop, full):
+    """The detector saw part of one player again: head and body, or body and legs.
+
+    A crop lies almost wholly inside the full box, is clearly shorter and shares
+    its top or bottom. A box of the same height that is only wider or narrower
+    has more likely taken in a neighbour, and different kits are two people.
+    """
+    if crop.get("team") and full.get("team") and crop["team"] != full["team"]:
+        return False
+    slack = 0.03 * full["h"]
+    bottom = crop["y"] + crop["h"] - full["y"] - full["h"]
+    if crop["h"] > 0.8 * full["h"] or min(abs(crop["y"] - full["y"]), abs(bottom)) > slack:
+        return False
+    across = min(crop["x"] + crop.get("w", 0), full["x"] + full.get("w", 0)) - max(
+        crop["x"], full["x"]
+    )
+    down = min(crop["y"] + crop["h"], full["y"] + full["h"]) - max(crop["y"], full["y"])
+    area = crop.get("w", 0) * crop["h"]
+    return across > 0 and down > 0 and across * down >= 0.8 * area
+
+
+def keep_established(pairs, costs, proven, boxes):
+    """Keep a proven track on the full box when the alternative is a crop of it.
+
+    The joint optimum can push it onto the crop so that a track with no history,
+    often one born or revived on that duplicate, gets the full box and later the
+    player. No box is dropped, and two proven tracks are never reordered.
+    """
+    chosen = dict(pairs)
+    for old in [row for row in chosen if proven[row]]:
+        for new, box in list(chosen.items()):
+            mine = chosen[old]
+            # Never take a box from a track that fits it better, such as one that
+            # followed its player more recently than a stale track did.
+            if (proven[new] or costs[old, box] >= costs[old, mine]
+                    or costs[new, box] < costs[old, box]
+                    or not _is_crop(boxes[mine], boxes[box])):
+                continue
+            chosen[old] = box
+            if costs[new, mine] < 1:
+                chosen[new] = mine
+            else:
+                del chosen[new]
+    return list(chosen.items())
+
+
 def torso(image, p):
     """Unit-length square-root histogram, with a separate achromatic channel."""
     x, y, w, h = (round(p[k]) for k in ("x", "y", "w", "h"))

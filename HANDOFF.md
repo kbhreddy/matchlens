@@ -1,5 +1,78 @@
 # MatchLens V2.5 development handoff
 
+## 6B.13 · Identity continuity (31 December 2026, development checkpoint)
+
+Codex reviewed the corrected candidate independently and approved it for commit
+and push as a development checkpoint. This is not release approval: the limits
+and blockers below stand.
+
+**Cause of the Test-2 failure.** A merged box overwrote track 9's height, so the
+tight box on white 9 went to stale track 35. Later a track with no history took
+the fuller of two boxes on that player.
+
+**Fix.** `Tracks._swallowed` waits 150 ms of consecutive sightings before
+accepting a box far taller and wider than the track. `keep_established` moves a
+track followed for an unbroken 80 ms from a crop to the full box when a
+never-followed track holds it. A crop lies inside the full box, is at most 0.8
+of its height and shares its top or bottom. It never takes a box from a track
+that fits it better.
+
+**White 9, Test-2 12.3 to 14.1 s**, on the same 66 eligible measured frames:
+
+| | 6B.12 | Corrected 6B.13 |
+|---|---|---|
+| Measured with ID 9 | 33/66 | 64/66 |
+| Displayed with ID 9 | 29/66 | 63/66 |
+
+At 13.933 s ID 9 is measured but hidden by default while ID 35 stays visible.
+At 13.925 and 13.958 s ID 35 holds the player alone. Duplicate boxes remain.
+
+**Rejected first candidate.** It swapped to any larger nested box. That added a
+lasting switch on `second` (16 to 24 from 3.05 s) and on `first` (69 to 101 near
+20.8 s): the larger box there had taken in a neighbour. It also counted split
+sightings as one streak. Box and gap counts missed both switches;
+`reports/6b13-fix/lasting.py` follows each ID and found them.
+
+**Now.** No change of 10 frames or more from 6B.12 on any of the six clips except
+the intended 35 to 9 on Test-2. No measured box lost or gained, no ball change,
+no ID across a cut. 478 Python tests, Ruff, Pyright and diff check pass.
+On `test-3` there is now no changed association at all.
+
+**Gates.** All four 95% comparisons still fail (exit 2): reduction 90.35% on
+`first` and 56.52% on `second`. The `second` counters got worse against both
+pinned baselines (6B.12 to 6B.13); `first` is unchanged.
+
+| Baseline | Joins | Splits | Newly hidden |
+|---|---|---|---|
+| f3918f3 | 2 → 4 | 1 → 3 | 3 → 5 |
+| 44169b4 | 2 → 4 | 0 → 2 | 3 → 5 |
+
+The changes correspond to the two exchanges between the full box and its crop
+at 3.050 and 3.092 s, where ID 16 now holds the full box.
+
+**Limits.** Inherited from 6B.12: `first` still moves the sky-blue player from
+70 to 100 at 20.4 to 21 s. White 9 has duplicate boxes, and ID 35 holds it alone
+at 13.925 and 13.958 s. `goal` 21.02 s is unverified. A teammate partly hidden
+behind another can look like a crop. Thresholds were chosen with these six
+clips in view; no unseen footage. Continuity metrics are unavailable for
+`test-3`. Evidence: `reports/6b13-fix/index.html`.
+
+**Review and browser.** A second Claude model reviewed the corrected diff and
+found one blocker: a stale established track could take the full box from the
+track that had just followed that player. A later focused review found the
+first guard missed the case where that newer track had skipped one sample. It
+is now a direct cost comparison, reproduced by a failing test first and
+confirmed by the same reviewer. Strict browser: demo exit 0; holdouts exit 1 on media
+aborts only. Raw/expected/unexpected requests: demo 1/1/0, Test-1 7/2/5, Test-2
+4/2/2, Test-3 6/2/4.
+After the last change the demo and `test-3` were rerun with the same results;
+Test-1 and Test-2 output is byte-identical, so those runs were reused.
+
+## Player visualization decision (not built)
+
+Default marker: team-coloured elliptical foot ring; bounding boxes become a
+debug toggle. See ROADMAP.md for the approved detail.
+
 ## 6B.12 · Identity through irregular timing (31 December 2026, checkpoint)
 
 Codex completed its independent review and approved 6B.12 as a development

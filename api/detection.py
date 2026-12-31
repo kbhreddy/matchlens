@@ -3,13 +3,13 @@
 from collections import defaultdict
 from functools import lru_cache
 from hashlib import file_digest
-from math import exp, hypot
+from math import exp, hypot, inf
 from pathlib import Path
 
 import cv2 as cv
 import numpy as np
 
-from api.association import assign, difference
+from api.association import assign, difference, keep_established
 
 MODEL = Path(__file__).resolve().parents[1] / "data/local/models/yolox.onnx"
 DIGEST = "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
@@ -417,6 +417,9 @@ class Tracks:
 
     def reset(self):
         self.last = {}
+        self.seen = {}  # ms of consecutive sightings; kept once it reaches 80
+        self.widths = {}
+        self.grown = {}
         self.features = {}
         self.support = {}
         self.motion = np.eye(3)
@@ -485,6 +488,20 @@ class Tracks:
                     costs[row, j] = cost - int(t == self.previous and not conflict)
         return costs
 
+    def _swallowed(self, track, player, ms):
+        """A box that grows both ways at once has probably taken in a neighbour.
+
+        For up to 150 ms it is no evidence of this track's size, motion or shirt.
+        Growth in height alone is a player coming out of cover, and growth that
+        lasts is accepted.
+        """
+        width = player.get("w", 0)
+        if player["h"] > 1.4 * self.last[track][6] and width > 1.4 * self.widths.get(track, inf):
+            return ms - self.grown.setdefault(track, ms) <= 150
+        self.grown.pop(track, None)
+        self.widths[track] = width or inf
+        return False
+
     def update(self, players, ms, features=None, affine=None):
         if features is None:
             features = [None] * len(players)
@@ -497,12 +514,17 @@ class Tracks:
         inverse = np.linalg.inv(self.motion)
         ids = list(self.last)
         costs = self._costs(ids, players, ms, features)
-        pairs = assign(costs)
+        # A track with no real history must not outbid a proven one for the
+        # fuller of two boxes on the same player.
+        proven = [self.seen.get(i, 0) >= 80 for i in ids]
+        pairs = keep_established(assign(costs), costs, proven, players)
         unmatched = {i for i in range(len(ids))} - {i for i, _ in pairs}
+        for k in unmatched:
+            self.grown.pop(ids[k], None)  # lasting growth means consecutive sightings
         contested = set()
         for i, j in pairs:
             players[j]["id"] = ids[i]
-            if any(
+            if self._swallowed(ids[i], players[j], ms) or any(
                 ms - self.last[ids[k]][0] <= 150 and np.isfinite(costs[k, j]) for k in unmatched
             ):
                 contested.add(ids[i])
@@ -514,9 +536,15 @@ class Tracks:
             if "id" not in p:
                 self.counter += 1
                 p["id"] = self.counter
+                self.widths[p["id"]] = p.get("w", 0) or inf
             else:
                 t, x, y, dx, dy, old, _ = self.last[p["id"]]
                 dt = ms - t
+                seen = self.seen.get(p["id"], 0)
+                if t == self.previous:
+                    self.seen[p["id"]] = seen + dt
+                elif seen < 80:
+                    self.seen[p["id"]] = 0  # only an unbroken streak establishes a track
                 alpha = 1 - exp(-dt / 75)
                 vx = (1 - alpha) * dx + alpha * (cx - x) / dt
                 vy = (1 - alpha) * dy + alpha * (p["y"] - y) / dt

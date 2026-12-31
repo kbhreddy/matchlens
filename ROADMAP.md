@@ -120,6 +120,18 @@ For full matches, verify bounded memory, recovery after interruption,
 camera cuts and track continuity across overlapping chunks on a single
 90-minute clock. The current importer accepts short local footage only.
 
+## Player visualization (decided 31 December 2026, not built)
+
+The owner approved this for the future broadcast presentation phase. The
+default player marker will be a thin, perspective-aware team-coloured
+elliptical ring anchored beneath each player, following the private broadcast
+reference. That phase also adds compact labels with verified names and shirt
+numbers, subtle selection highlights and tactical lines and shapes. Bounding
+boxes stay in the data for computer vision and remain available in debug mode.
+Uncertain or unavailable positions are shown honestly: no ring where there is
+no measurement, and no name or number that is not verified. No visual change
+was made in 6B.13.
+
 ## Future experiments
 
 V5 explainable analysis should link each tactical claim to a timestamp,
