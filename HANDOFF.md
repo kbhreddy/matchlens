@@ -1,5 +1,187 @@
 # MatchLens V2.5 development handoff
 
+## 6B.11 accepted as a development checkpoint (30 December 2026)
+
+Codex final review accepted 6B.11 and the owner approved committing and pushing
+it. This is not a release. **The 95% tracking gate is still not met** (all four
+pinned comparisons exit 2; short returns 44 and 10). **The strict browser check
+still fails on real recordings** (holdouts: 7/2/5, 4/2/2 and 6/2/4 raw,
+expected and unexpected; the last 49 s development run was 5/2/3). Pitch position
+is still unavailable on uploaded footage. The sections below record how this
+was reached; their "uncommitted" and "awaiting review" notes are historical.
+Next approved scope: 6B.12, identity through irregular source timing.
+
+## 6B.11 final correction (before acceptance)
+
+Two faults Codex reproduced are fixed in `api/vision_worker.py`. Lying-box
+chains claimed upright IDs one at a time, so detection order chose the winner.
+Claims are now collected first; chains claiming one ID on a shared frame each
+get a new ID. New IDs follow frame then box position. The lying-box edge check
+ignored the top edge; all four edges now reject.
+
+Replayed `first`, `second` and `goal` are byte-identical to corrected 6B.11.
+Rerun holdouts 1 and 3 are identical; holdout 2 has the same boxes, teams and
+ball, with newly issued lying IDs swapped on 12 records. No saved clip had a
+contested claim. 454 Python and 133 web tests, Ruff, Pyright, typecheck, build
+and diff check pass. Synthetic demo strict exit 0. **Holdout strict runs still
+exit 1** (raw/expected/unexpected 7/2/5, 4/2/2, 6/2/4). The 49 s development
+browser run was not repeated. **95% gate still not met** (four exits 2, short
+returns 44 and 10, reports identical to before). Evidence: `reports/6b11-fix/`.
+
+The section below is the earlier evaluation on the pre-correction code. Its
+open problems still apply.
+
+## 6B.11 verification and three-clip stress test (historical, earlier the same day)
+
+Tracking stayed frozen. Evidence and commands: `reports/6b11-holdout/README.md`
+(local only). Waiting for independent Codex review.
+
+**Browser.** `web/tests/strict.js` now gives an automatic upload one 420 s
+deadline and no longer retries a failed analysis (`web/tests/readiness.js`).
+The strict check still **fails** on all five real recordings: raw/expected/
+unexpected 3/2/1 and 5/2/3 (development), 8/2/6, 4/2/2, 6/2/4 (Test-1 to 3).
+No HTTP, console or page errors. The three failures on the 49 s clip are
+Chrome managing its own media loading; bare Chrome reproduces the same shapes.
+A proposed rule in the evidence folder clears both development traces but
+leaves 5, 1 and 3 failures on the holdouts. `media-policy.js` is unchanged.
+An independent Opus review found no blocking fault in the test changes, and two
+in the proposal: it could accept a lookalike reset (since fixed with a test) and
+it only fits the two development traces. Do not approve it yet.
+
+**Holdouts.** Wide live play was boxed well and the two shirts separated.
+Open, worst first:
+
+1. Pitch position on 0 of 5,972 frames. Calibration needs both penalty areas
+   in one view, so the tactical map and Tactical Studio get nothing.
+2. Analysis takes 5 to 7 times the clip length (160 to 373 s).
+3. Test-2 has 35 source-timing flags (41 to 58 ms steps). Each resets
+   tracking: 478 track IDs, and a paused frame in a gap shows no boxes.
+4. Ball: none on 1,258 Test-2 frames; 147/1,672 and 717/3,042 elsewhere
+   (all frames, including non-play). Cause not isolated.
+5. Replays are treated as live play, with loose boxes and missed players.
+
+Also: no inspected frame labels a keeper GK, touchline staff are boxed, and
+the diving keeper is missed at 16 s in Test-2. The **95% tracking gate is still not met**: all four
+pinned comparisons exit 2 (short returns 44 and 10). Three Barcelona clips do
+not show general performance. Identity accuracy is unmeasured.
+
+**Proposed next batch (needs approval):** calibration from a few clicked
+landmarks carried by `api/camera_motion.py`, empty where untrusted.
+
+## 6B.11 · Fallen and diving players
+
+Awaiting Codex review 2. Uncommitted.
+
+- **Cause at 4.500 s (goal clip).** RF-DETR found the diving keeper (0.55), but
+  `observe` rejected every box with width/height of 1.3 or more. That rule
+  dropped 415 strong detections across the three clips, including falls, slide
+  tackles and two other keepers, alongside close-up limbs and hoardings.
+- **Fix.** A strong wide box is kept when at least four upright players are in
+  view and its length is 0.5 to 1.5 times their median height. It gets no shirt
+  colour, number or pitch point. Reserve boxes stay upright only. A flat 3.0
+  cap was rejected: it admitted 409 of 415, close-ups included.
+- **3.017 s is a detector limit.** The keeper is measured in 292 of 307 live
+  frames, 40 below the 0.28 strong cut. The score is 0.30, 0.25 and 0.11 at
+  frames 150, 166 and 180. No threshold changed and no box was added there.
+
+**Codex review 1: REVISE.** The first version let lying boxes into the upright
+association. On the 49 s clip that split ID 22, hid three boxes at frames 835
+to 837 and raised ledger short returns from 44 to 47. Switching paths off showed
+camera motion caused the hidden boxes and lying-box appearance the extra short
+returns. The ID 22 split survived both.
+
+**Correction.** `observe` marks lying boxes. They skip camera motion, tracking,
+kit evidence, recovery and ball search, and `attach_lying` adds them at the end.
+A chain takes an upright ID only on a unique overlap in an adjacent frame of the
+same shot, with that ID absent during the chain; otherwise it gets a new ID.
+The first version's ball-search change is no longer needed and was removed.
+
+| 6B.10 → corrected 6B.11 | 49 s | 32 s | Goal |
+| --- | ---: | ---: | ---: |
+| Frames keeping every 6B.10 record | 1,820/1,820 | 959/959 | 2,234/2,234 |
+| Lying boxes added | 125 | 22 | 89 |
+| Shown boxes | 28,557 → 28,679 | 16,879 → 16,899 | 10,823 → 10,916 |
+| Track IDs | 280 → 285 | 131 → 133 | 196 → 199 |
+| Player-view short returns | 51 → 50 | 10 → 10 | 31 → 31 |
+| Ledger visible short returns | 44 → 44 | 10 → 10 | not run |
+| Ball readings | identical | identical | identical |
+
+**Independent review (another model)** found two faults in the correction, both
+fixed with failing tests first. A link could read lying boxes added earlier in
+the same pass, so list order settled ambiguous cases. An upright player cut off
+by the frame edge looked wide; lying boxes must now stay 1% of frame height
+inside the sides and bottom.
+
+**Given up against the first version.** Its joins across a fall or save are
+gone where the player returns upright under another ID, as in 6B.10. Lying runs
+without a neighbour get their own ID, so track counts rise by 5, 2 and 3.
+
+**Tracking gate: the 95% target is still not met.** The 49 s reduction is back to
+90.35%. f3918f3 and 44169b4 exit 2 on both clips. New failure lines against
+6B.10 are higher track counts and more filtered brief boxes. The 32 s clip's
+three hidden boxes and its joins are 6B.10's own. Nothing relaxed.
+
+**Limits.** All three clips are development footage and no unseen clip exists.
+The length margin and link overlap (0.3) were chosen on them. One fallen player
+at frame 339 of the 49 s clip is still dropped. Evidence: `reports/6b11/`.
+
+**Checks on the final code.** Ruff, Pyright, 450 Python tests, 128 web tests,
+typecheck and `git diff --check` pass.
+
+**Browser check on the 49 s clip: FAILS.** Input
+`reports/6b11/after/first/preview.mp4` (SHA-256 `cf4a7a54…`). A local copy of
+`strict.js` with a 420 s wait finished the flow: ready after 183 s, controls
+pass, no page or console errors. Raw failures 5, expected 2, unexpected 3, exit 1.
+- The 120 s timeout is the script's: uploads analyze automatically, so its first
+  wait covers the whole analysis. The tracked script is unchanged.
+- Unexpected: a second abort on the local blob (`bytes=1048576-`), and two
+  preview aborts while still downloading (idle 60 ms and 0 ms; the approved
+  pattern needs 1,000 ms). The earlier seek run, on the 32 s clip, had one like
+  the latter. No web or serving code changed in 6B.11, so these look unrelated,
+  but that is not shown against 6B.10. The policy is unchanged.
+
+**Browser failures reproduced on 6B.10 (tracking frozen).** Same clip, web
+build, script and Chrome; only the API's code differed (`ba0f4a0` export).
+
+| Complete run | Ready | Raw | Expected | Unexpected | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 6B.10 | 178 s | 5 | 2 | 3 | 1 |
+| Corrected 6B.11 | 177 s | 5 | 2 | 3 | 1 |
+
+The three signatures match, so they predate 6B.11. One earlier 6B.10 run is
+invalid: the browser closed at about 139 s, cause unknown.
+- `bytes=1048576-` on the blob, about 49 ms old, at upload. The input's index
+  (`moov`) is at the end of the file; a second read is dropped after the jump.
+- Preview, about 2.2 s old and idle 60 ms: opened during play, dropped at
+  "Back 5 seconds" while still downloading.
+- Preview, 13 ms old: opened and dropped within that same seek.
+- Timeout: `strict.js` line 81 gives uploads 120 s for the whole analysis, so
+  the 420 s wait on line 83 is never reached.
+
+**Proposed, not applied; each needs owner approval.**
+1. Timeout: with `CLIP`, give line 81 420 s. Failing test: analysis ready at
+   130 s must pass; no result by 420 s must still fail.
+2. Media policy tests in `media-cancellations.mjs`, failing today: a second
+   blob read dropped right after the index jump, and an active preview read
+   replaced by a seek. Both must require loaded metadata, no media error and a
+   replacement within 100 ms. Without a replacement, a seek or a healthy player
+   they stay unexpected. Replacement timing for these three is **not yet
+   captured**, and the one-per-resource cap would also need a decision.
+
+Evidence: `reports/6b11/aborts/`. Holdout clips: README read only, not run.
+
+### Proposed upload conditions (planning only, not built)
+
+- **Support:** MP4 or MOV up to 1 GB and 3,600 frames, 720p or better, steady
+  main broadcast camera, mostly wide shots, both kits distinct from the grass.
+- **Warn:** frequent cuts or close-ups, heavy blur, low light, small players,
+  dropped frames, a keeper against netting or boards.
+- **Automatic check:** sample about 2 s spread over the clip before the full
+  analysis. Report share of frames with a field and four or more upright people,
+  median person height, cut rate, sharpness, timing gaps and ball sightings.
+  Show these as measured reasons, never as an accuracy score. Set thresholds
+  only after labelled clips show which values predict failure.
+
 ## 6B.10 · One player, one identity
 
 Codex final review: accepted on 2026-12-30.

@@ -15,7 +15,7 @@ import numpy as np  # noqa: E402
 
 from api.detection import Kits, Tracks, YoloX, shirt_number  # noqa: E402
 from api.player_detector import SplitDetector  # noqa: E402
-from api.vision_worker import Scene, analyze, ball_observation  # noqa: E402
+from api.vision_worker import Scene, analyze, attach_lying, ball_observation, observe  # noqa: E402
 
 
 class Observations(unittest.TestCase):
@@ -76,6 +76,151 @@ class Observations(unittest.TestCase):
         self.assertEqual([len(row) for row in rows], [6] * 4)
         self.assertEqual(rows[2][0]["h"], 100)
         self.assertEqual(len({tuple(p["id"] for p in row) for row in rows}), 1)
+
+    @staticmethod
+    def _fallen(standing, wide, weak=None):
+        """Standing players 100 px tall plus one horizontal strong or reserve box."""
+        detector = Mock()
+        image = np.full((360, 640, 3), [30, 120, 40], np.uint8)
+        boxes = []
+        for n, colour in enumerate(([[190, 140, 120], [70, 85, 160]] * 3)[:standing]):
+            x = 20 + 70 * n
+            image[60:150, x + 4 : x + 36] = colour
+            boxes.append((x, 50, 40, 100, 0.9))
+        image[260:300, 310:390] = [70, 85, 160]
+        detector.detect.return_value = boxes + [(*wide, 0.55)], []
+        scene = Scene(detector)
+        with patch.object(scene.camera, "update", wraps=scene.camera.update) as motion, \
+             patch.object(scene.tracks, "update", wraps=scene.tracks.update) as tracks:
+            frame = scene.frame(image, 0, 0, False)
+        for seen in (motion.call_args.args[1], tracks.call_args.args[0]):
+            assert all(p["w"] < p["h"] for p in seen), "lying box reached association"
+        return frame
+
+    def test_fallen_player_is_kept_outside_the_upright_association(self):
+        frame = self._fallen(6, (300, 260, 100, 45))
+        self.assertEqual(len(frame["players"]), 6)
+        (lying,) = frame["lying"]
+        self.assertEqual([lying[k] for k in ("x", "y", "w", "h")], [300, 260, 100, 45])
+        self.assertEqual([lying[k] for k in ("team", "shirt", "pitch")], [None] * 3)
+
+    def test_wide_box_needs_a_body_length_and_a_wide_view(self):
+        # Too long or too short to be one of these players lying down.
+        self.assertEqual(self._fallen(6, (300, 260, 200, 60))["lying"], [])
+        self.assertEqual(self._fallen(6, (300, 260, 40, 20))["lying"], [])
+        # A close-up has too few standing players to judge body length.
+        self.assertEqual(self._fallen(3, (300, 260, 100, 45))["lying"], [])
+
+    @staticmethod
+    def _attach(rows, cut=(), gap=(), by_box=False):
+        """Each row is (upright, lying). Upright boxes are (id, x, y, w, h).
+
+        by_box returns {box: id} per frame, so physical players can be compared.
+        """
+        def box(x, y, w, h, **extra):
+            return dict(x=x, y=y, w=w, h=h, **extra)
+
+        frames = [
+            dict(cut=i in cut, gap=i in gap, players=[box(*b[1:], id=b[0]) for b in up],
+                 lying=[box(*b) for b in low])
+            for i, (up, low) in enumerate(rows)
+        ]
+        attach_lying(frames)
+        assert all("lying" not in f for f in frames)
+        for f in frames:
+            ids = [p["id"] for p in f["players"]]
+            assert len(ids) == len(set(ids)), "one ID per frame"
+        if by_box:
+            return [{(p["x"], p["y"], p["w"], p["h"]): p["id"] for p in f["players"]}
+                    for f in frames]
+        return [[p["id"] for p in f["players"]] for f in frames]
+
+    def test_lying_box_continues_the_one_track_it_overlaps(self):
+        stand, low = (7, 100, 100, 60, 80), (90, 130, 100, 50)
+        self.assertEqual(self._attach([([stand], []), ([], [low]), ([], [low])]), [[7]] * 3)
+        # Evidence after the fall counts the same way.
+        self.assertEqual(self._attach([([], [low]), ([stand], [])]), [[7], [7]])
+        # Standing up under a different ID is not rewritten.
+        rows = [([stand], []), ([], [low]), ([(9, *stand[1:])], [])]
+        self.assertEqual(self._attach(rows), [[7], [7], [9]])
+
+    def test_lying_box_gets_its_own_id_without_unambiguous_evidence(self):
+        stand, low = (7, 100, 100, 60, 80), (90, 130, 100, 50)
+        other = (8, 120, 100, 60, 80)
+        # Two candidates, a camera cut, no overlap, or the person is still standing.
+        self.assertEqual(self._attach([([stand, other], []), ([], [low])])[1], [9])
+        self.assertEqual(self._attach([([stand], []), ([], [low])], cut={1})[1], [8])
+        self.assertEqual(self._attach([([stand], []), ([], [(400, 130, 100, 50)])])[1], [8])
+        self.assertEqual(self._attach([([stand], []), ([stand], [low])])[1], [7, 8])
+
+    def test_player_cut_off_by_the_frame_edge_is_not_a_lying_player(self):
+        # Head and shoulders at the bottom, or half a body at a side, look wide.
+        for box in ((300, 315, 100, 45), (0, 260, 100, 45), (540, 260, 100, 45)):
+            self.assertEqual(self._fallen(6, box)["lying"], [], box)
+
+    def test_ambiguous_lying_links_do_not_depend_on_list_order(self):
+        stand, one = (7, 100, 100, 100, 80), (100, 130, 100, 50)
+        left, right = (60, 130, 100, 50), (140, 130, 100, 50)
+        # One upright box beside two lying boxes identifies neither.
+        for pair in ([left, right], [right, left]):
+            self.assertEqual(sorted(self._attach([([stand], []), ([], pair)])[1]), [8, 9])
+        # A lying box that splits in two does not hand its ID to either.
+        rows = self._attach([([stand], []), ([], [one]), ([], [left, right])])
+        self.assertEqual(rows[:2], [[7], [7]])
+        self.assertEqual(sorted(rows[2]), [8, 9])
+
+    def test_competing_claims_for_one_id_do_not_depend_on_list_order(self):
+        stand, later = (7, 100, 100, 60, 80), (7, 180, 100, 60, 80)
+        a, b = (90, 130, 100, 50), (150, 130, 100, 50)
+        one, two = (
+            self._attach([([stand], []), ([], pair), ([later], [])], by_box=True)
+            for pair in ([a, b], [b, a])
+        )
+        self.assertEqual(one, two)
+        # A overlaps 7 before and B overlaps 7 after, equally well. Neither takes it.
+        self.assertEqual(sorted(one[1].values()), [8, 9])
+        self.assertEqual([list(row.values()) for row in (one[0], one[2])], [[7], [7]])
+
+    def test_claims_that_share_only_some_frames_still_compete(self):
+        stand, later = (7, 100, 100, 60, 80), (7, 180, 100, 60, 80)
+        a, b = (90, 130, 100, 50), (150, 130, 100, 50)
+        rows = self._attach(
+            [([stand], []), ([], [a]), ([], [a, b]), ([], [b]), ([later], [])], by_box=True
+        )
+        self.assertEqual(rows[1:4], [{a: 8}, {a: 8, b: 9}, {b: 9}])
+
+    def test_unambiguous_joins_survive_competing_claim_resolution(self):
+        stand, low = (7, 100, 100, 60, 80), (90, 130, 100, 50)
+        # The same player falls, stands and falls again: the claims share no frame.
+        rows = [([stand], []), ([], [low]), ([stand], []), ([], [low])]
+        self.assertEqual(self._attach(rows), [[7]] * 4)
+        # Two players falling apart from each other each keep their own ID.
+        far, far_low = (8, 400, 100, 60, 80), (390, 130, 100, 50)
+        for pair in ([low, far_low], [far_low, low]):
+            row = self._attach([([stand, far], []), ([], pair)], by_box=True)[1]
+            self.assertEqual(row, {low: 7, far_low: 8})
+        # Nothing carries over a cut or a source gap.
+        for break_ in ({"cut": {1}}, {"gap": {1}}):
+            self.assertEqual(self._attach([([stand], []), ([], [low])], **break_)[1], [8])
+
+    def test_box_at_any_frame_edge_is_not_a_lying_player(self):
+        # The margin is 3.6 px on this 640 x 360 image.
+        cut_off = ((300, 0, 100, 45), (300, 3, 100, 45), (3, 260, 100, 45),
+                   (537, 260, 100, 45), (300, 312, 100, 45))
+        inside = ((300, 4, 100, 45), (4, 260, 100, 45), (536, 260, 100, 45),
+                  (300, 311, 100, 45), (300, 160, 100, 45))
+        for box in cut_off:
+            self.assertEqual(self._fallen(6, box)["lying"], [], box)
+        for box in inside:
+            self.assertEqual(len(self._fallen(6, box)["lying"]), 1, box)
+
+    def test_wide_reserve_box_is_not_promoted(self):
+        image = np.full((360, 640, 3), [30, 120, 40], np.uint8)
+        standing = [(20 + 70 * n, 50, 40, 100, 0.9) for n in range(6)]
+        fallen = (300, 260, 100, 45, 0.2)
+        mask = np.ones(image.shape[:2], np.uint8)
+        players, _, _ = observe(image, [*standing, fallen], mask, Kits(), None, weak=True)
+        self.assertEqual(len(players), 6)
 
     def test_alternate_shirt_needs_continuous_evidence_and_never_assigns_a_role(self):
         detector = Mock()

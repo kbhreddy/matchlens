@@ -17,7 +17,14 @@ from api.ball_tracking import BallTrack
 from api.camera_motion import CameraMotion
 from api.detection import Kits, LabKits, Tracks, YoloX, graphic_ball, graphic_players, shirt_number
 from api.pitch_vision import PitchMapper, project
-from api.player_detector import WEIGHTS, RFDetrPeople, SplitDetector, selected, without_body_crops
+from api.player_detector import (
+    WEIGHTS,
+    RFDetrPeople,
+    SplitDetector,
+    _iou,
+    selected,
+    without_body_crops,
+)
 from api.track_kits import split_tracklets, vote_kits
 
 
@@ -32,25 +39,47 @@ def field_mask(hsv):
     return cv.fillConvexPoly(np.zeros_like(grass), field, 1)
 
 
+# A lying body is about as long as the same player standing. The margin covers
+# foreshortening and depth. Below four upright players there is no wide view to
+# compare against, so close-up limbs stay rejected.
+LYING_LENGTH = 0.5, 1.5
+LYING_NEEDS = 4
+LYING_LINK = 0.3
+
+
 def observe(bgr, boxes, mask, kits, matrix, *, weak=False):
     height, width = mask.shape
     players, colours, reliable = [], [], []
     pitch_hue = kits.pitch_hue(bgr, mask)
     field = bgr[::12, ::12][mask[::12, ::12] > 0]
     pitch_value = int(np.median(field.max(axis=1))) if field.size else 255
-    for x, y, w, h, score in boxes:
+    usable = [
+        (x, y, w, h, score)
+        for x, y, w, h, score in boxes
+        if 0 <= x < x + w <= width
+        and 0 <= y <= y + h - 1 < height
+        and mask[y + h - 1, x + w // 2]
+        and 0.012 * height < h < 0.42 * height
+        and 0.14 < w / h
+    ]
+    upright = [h for _, _, w, h, _ in usable if w / h < 1.3]
+    # Reserve readings stay upright only.
+    body = None if weak or len(upright) < LYING_NEEDS else float(np.median(upright))
+    for x, y, w, h, score in usable:
         u, v = x + w // 2, y + h - 1
-        if not (
-            0 <= x < x + w <= width
-            and 0 <= y <= v < height
-            and mask[v, u]
-            and 0.012 * height < h < 0.42 * height
-            and 0.14 < w / h < 1.3
-        ):
+        lying = w / h >= 1.3
+        # A box cut off by the frame is wide because part of the player is missing.
+        edge = 0.01 * height
+        whole = edge < x and x + w < width - edge and edge < y and y + h < height - edge
+        if lying and not (whole and body and LYING_LENGTH[0] <= w / body <= LYING_LENGTH[1]):
             continue
         torso = bgr[y + h // 5 : y + 3 * h // 5, x + w // 5 : x + w - w // 5]
         # Sample the upper shirt, avoiding shorts in the wider digit crop.
-        colour, clear = kits.sample(torso[: h // 2 - h // 5], pitch_hue, pitch_value)
+        # A horizontal box has no shirt there and its lower edge is not the feet.
+        colour, clear = (
+            (None, False) if lying
+            else kits.sample(torso[: h // 2 - h // 5], pitch_hue, pitch_value)
+        )
         colours.append(colour)
         reliable.append(clear)
         players.append(
@@ -60,10 +89,12 @@ def observe(bgr, boxes, mask, kits, matrix, *, weak=False):
                 w=w,
                 h=h,
                 score=score,
-                shirt=None if weak else shirt_number(torso),
-                pitch=project(matrix, u, v),
+                shirt=None if weak or lying else shirt_number(torso),
+                pitch=None if lying else project(matrix, u, v),
             )
         )
+        if lying:
+            players[-1]["lying"] = True
     teams = kits.classify(colours, reliable)
     for p, team, clear in zip(players, teams, reliable, strict=True):
         p["team"] = team if clear else None
@@ -129,6 +160,76 @@ def hard_cut(change, recent, previous, current):
     )
 
 
+def attach_lying(frames):
+    """Add lying boxes after upright tracking, which must never see them.
+
+    Their height, shirt patch and position are not those of an upright player.
+    Boxes that overlap one to one in adjacent frames form a chain. A chain takes
+    an upright ID only if exactly one box just before it, or failing that just
+    after it, overlaps and that ID is absent while the chain lasts. Chains that
+    claim one ID for the same frame all get their own instead.
+    """
+    def box(p):
+        return p["x"], p["y"], p["w"], p["h"]
+
+    def overlapping(p, others):
+        return [q for q in others if _iou(box(p), box(q)) >= LYING_LINK]
+
+    def joined(a, b):
+        return 0 <= a < b < len(frames) and not (
+            frames[b]["cut"] or frames[b]["gap"]
+        )
+
+    lying = [frame.pop("lying", []) for frame in frames]
+    chains, open_ = [], {}
+    for i, boxes in enumerate(lying):
+        before = lying[i - 1] if joined(i - 1, i) else []
+        current = {}
+        for j, p in enumerate(boxes):
+            found = overlapping(p, before)
+            if len(found) == 1 and len(overlapping(found[0], boxes)) == 1:
+                chain = open_[next(k for k, q in enumerate(before) if q is found[0])]
+            else:
+                chains.append(chain := [])
+            chain.append((i, p))
+            current[j] = chain
+        open_ = current
+
+    # Only upright boxes are evidence, never a lying box added by this function.
+    # Every claim is collected before any ID is given, so list order cannot decide.
+    upright = [list(f["players"]) for f in frames]
+    next_id = max((p["id"] for f in upright for p in f), default=0)
+    chains.sort(key=lambda chain: (chain[0][0], box(chain[0][1])))
+    claims = []
+    for chain in chains:
+        first, last = chain[0][0], chain[-1][0]
+        used = {p["id"] for i, _ in chain for p in upright[i]}
+        track = None
+        for edge, (i, p) in ((first - 1, chain[0]), (last + 1, chain[-1])):
+            if not joined(min(i, edge), max(i, edge)):
+                continue
+            found = overlapping(p, upright[edge])
+            if (
+                len(found) == 1
+                and len(overlapping(found[0], lying[i])) == 1
+                and found[0]["id"] not in used
+            ):
+                track = found[0]["id"]
+                break
+        claims.append((track, first, last))
+    for n, (chain, (track, first, last)) in enumerate(zip(chains, claims, strict=True)):
+        # Two boxes on screen together cannot both be one player. Neither is chosen.
+        contested = any(
+            m != n and other == track and start <= last and first <= end
+            for m, (other, start, end) in enumerate(claims)
+        )
+        if track is None or contested:
+            next_id += 1
+            track = next_id
+        for i, p in chain:
+            frames[i]["players"].append(dict(p, id=track, lab_team=None))
+
+
 class Frame(TypedDict):
     ms: int
     pts: int
@@ -136,6 +237,7 @@ class Frame(TypedDict):
     cut: bool
     calibrated: bool
     players: list[dict]
+    lying: list[dict]
     ball: dict | None
 
 
@@ -189,7 +291,7 @@ class Scene:
         self.previous = ms
         if cut or gap or field is None:
             self.reset()
-        matrix, players, ball = None, [], None
+        matrix, players, ball, lying = None, [], None, []
         weak = []
         if self.detector is not None:
             boxes, balls = self.detector.detect(
@@ -207,6 +309,12 @@ class Scene:
             else:
                 matrix = self.mapper.update(image)
                 players, candidates, samples = observe(image, boxes, field, self.kits, matrix)
+                # Keep lying boxes away from motion, tracking and kit evidence.
+                upright = [i for i, p in enumerate(players) if not p.get("lying")]
+                lying = [p for p in players if p.pop("lying", False)]
+                players = [players[i] for i in upright]
+                candidates = [candidates[i] for i in upright]
+                samples = [samples[i] for i in upright]
                 affine = self.camera.update(image, players)
                 if changed_view(self.players, players, self.matrix, matrix, field.shape,
                                 self.tracks, ms, affine):
@@ -254,6 +362,7 @@ class Scene:
             cut=bool(cut),
             calibrated=matrix is not None,
             players=players,
+            lying=lying,
             ball=ball,
         )
 
@@ -420,6 +529,7 @@ def analyze(job: Path, demo: bool):
             vote_kits(
                 frames, video.get(cv.CAP_PROP_FRAME_WIDTH), video.get(cv.CAP_PROP_FRAME_HEIGHT)
             )
+        attach_lying(frames)
         result = dict(
             state="ready",
             progress=100,
