@@ -666,6 +666,7 @@ body:has(.vision-player.is-expanded) {
   vector-effect: non-scaling-stroke;
 }
 .vision-hit rect,
+.vision-hit ellipse,
 .vision-map [data-track] {
   cursor: pointer;
   pointer-events: all;
@@ -772,6 +773,18 @@ body:has(.vision-player.is-expanded) {
 }
 .vision-outline {
   stroke-linejoin: miter;
+}
+/* Glass depth comes from flat strokes: filters would repaint on every frame.
+   The dark seat keeps the tint readable on bright grass and white lines. */
+.vision-ring-edge {
+  stroke: #03101999;
+}
+.vision-ring {
+  fill-opacity: 0.08;
+}
+.vision-glint {
+  stroke: #ffffffd9;
+  stroke-linecap: round;
 }
 .vision-pill text {
   font-weight: 700;

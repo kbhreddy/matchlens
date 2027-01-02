@@ -1,5 +1,99 @@
 # MatchLens V2.5 development handoff
 
+## 6B.18 · Approved development checkpoint (2 January 2027)
+
+Codex independently **approved** 6B.18, 6B.18A and 6B.18B as a development
+checkpoint. This supersedes the "uncommitted" and "awaiting Codex review"
+statements in the three sections below, which are kept as history.
+**Production release is NO-GO.**
+
+- 9,025 measured observations with matching rings.
+- All 12 corrected comparison videos independently verified with 0 ms timing
+  error.
+- Test-1 returned to five unexpected cancellations, matching the inherited
+  baseline.
+- Strict real-upload failures remain unresolved.
+- Liquid Glass main-thread overhead remains documented.
+- Direct real-time visual motion review and the tracking gate remain
+  outstanding.
+
+Next proposed, not authorised: 6B.19.
+
+## 6B.18B · Timing, upload rerun and profiling (1 January 2027, uncommitted, awaiting Codex review)
+
+No product code or test changed. The comparison exporter now ends each video at
+the source's next frame; 12 exports match source timing with 0 ms error
+(local `reports/6b18b/`).
+
+Test-1 strict rerun: 7 raw, 2 expected, 5 unexpected, matching 6B.13 and 6B.18.
+The sixth abort in 6B.18A did not recur. It was on the local upload preview,
+which draws no overlay. The strict run still fails. Test-2 and Test-3 were not
+rerun (unchanged code; last results 2 and 4).
+
+Main thread, median of six 8 s runs: boxes 0.798 s, 6B.18 0.942 s, glass 0.978 s.
+Removing the ring hit ellipses in a scratch build gave 0.943 s, so they cost
+about 35 ms. Not changed: a cheaper hit target needs its own interaction tests.
+The rest of the rise over boxes is unexplained.
+
+Fresh: 136 Node, 494 Python, typecheck, build, ruff, pyright, smoke,
+`footage.js`, strict demo. Not done: watching playback in motion, tracking gate.
+
+## 6B.18A · Liquid Glass rings and review fixes (1 January 2027, uncommitted, awaiting Codex review)
+
+Supersedes the ring look and letters statement in 6B.18 below. The ring is a
+dark seat, a team-tinted rim with a faint fill and a white glint, with no
+filters. Ring edges now select a player. An optional **Team letters** checkbox
+gives a non-colour team identifier and is off by default.
+
+6B.18 comparison videos had wrong timing. New ones use source timestamps and
+decode to the intended duration (1x and 4x slow). The timing self-check is in
+the local `reports/6b18a/videos.py`, not in the tracked suite.
+
+Checks: 136 Node, 494 Python, typecheck, build, ruff, pyright, `footage.js`,
+strict demo (0 unexpected). `npm run smoke` and the tracking gate not run.
+Strict real uploads fail: unexpected media aborts Test-1 6 (baseline 5, extra
+one unexplained, not rerun), Test-2 2, Test-3 4.
+
+Playback main-thread time, 8 s passage: boxes 0.731 s, 6B.18 0.933 s, glass
+0.981 s; at 4x throttle 1.238, 1.026 and 1.173 s. One run of three repeats
+each; median frame interval not recorded. The rise over boxes is unresolved.
+
+Evidence (local only): `reports/6b18a/index.html`.
+
+## 6B.18 · Player foot rings and selection (1 January 2027, uncommitted, awaiting Codex review)
+
+The default view now draws one thin team-coloured ellipse at the foot of each
+measured box instead of a rectangle. A selected player gets a full ring and a
+white outer ring. Team-code chips are gone from the default view; selected,
+shirt, **GK**, **REF** and **?** labels stay. **Show raw detections** keeps the
+rectangles and all labels. No Python, tracking, API or data change.
+
+Changed: `web/app/footage/{kits.ts,VisionReview.tsx,page.tsx,footage.css}`,
+`web/tests/footage.js`, new `web/tests/rings.mjs`, `README.md`.
+
+Fresh checks: 136 Node tests, typecheck, 494 Python tests, ruff, pyright, smoke,
+`footage.js`, strict demo (0 unexpected). Strict real uploads, unexpected media
+aborts: Test-1 5, Test-2 2, Test-3 4, the same counts as 6B.13, so the real-clip
+strict run still fails. The tracking gate was not rerun.
+
+Six saved-analysis passages, one reserved until the design was frozen: 3,046
+measurements gave 3,046 rings, unchanged track IDs and no default-view boxes.
+Median playback main-thread time over six runs rose from 0.747 to 0.930 s and
+from 0.551 to 0.637 s on two 8 s and 6 s windows; p95 frame interval stayed
+16.7 ms. A 4x CPU throttle run did not show the rise.
+
+Limitations:
+
+- A partly hidden player's ring can sit on the player in front.
+- A box cut off at the bottom edge shows little or no ring.
+- Team is shown on the video by ring colour only; cyan is fainter than pink on
+  grass. This is harder for colour-blind viewers.
+- Clips with many unsure shirts still carry many **?** chips.
+- The private reference uses thin boxes with name chips at the inspected times,
+  not rings. Motion was checked from frame strips, not watched in real time.
+
+Evidence (local only): `reports/6b18/index.html`.
+
 ## 6B.17 · Approved development checkpoint (1 January 2027)
 
 Codex independently reviewed and **approved** the isolated manual calibration

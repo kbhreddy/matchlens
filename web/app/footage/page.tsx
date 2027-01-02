@@ -746,6 +746,7 @@ function Player({ job, report }: { job: Job; report: Report }) {
       return watchPresentation(video.current, setMs, ready.frames);
   }, [ready]);
   const [rawBoxes, setRawBoxes] = useState(false);
+  const [letters, setLetters] = useState(false);
   const timeline = useMemo(() => {
     if (!ready) return null;
     const size = Math.min(ready.width, ready.height) / 540;
@@ -859,6 +860,8 @@ function Player({ job, report }: { job: Job; report: Report }) {
                 {...selection}
                 frames={(rawBoxes ? ready : timeline)?.frames ?? ready.frames}
                 frame={shown}
+                raw={rawBoxes}
+                letters={letters}
                 width={ready.width}
                 height={ready.height}
               />
@@ -909,6 +912,16 @@ function Player({ job, report }: { job: Job; report: Report }) {
               />
               Show raw detections
             </label>
+            {!rawBoxes && (
+              <label className="clip-check clip-analysis">
+                <input
+                  type="checkbox"
+                  checked={letters}
+                  onChange={(e) => setLetters(e.target.checked)}
+                />
+                Team letters
+              </label>
+            )}
             <Coverage frames={ready.frames} />
             <p>
               {ready.method} · Each count shows frames with at least one

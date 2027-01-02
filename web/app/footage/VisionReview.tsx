@@ -1,4 +1,12 @@
-import { overlayColor, OVERLAY, ink, holdSpots, pills, type Kits } from "./kits";
+import {
+  overlayColor,
+  OVERLAY,
+  ink,
+  footRing,
+  holdSpots,
+  pills,
+  type Kits,
+} from "./kits";
 import { useCallback, useMemo, useState, type CSSProperties } from "react";
 import { ChevronDown, Map as MapIcon, Shirt } from "lucide-react";
 import {
@@ -27,6 +35,65 @@ function confirmed(reviews: Review[], id: number, ms: number) {
   return reviews.find((r) => confirmedShirt(r, id, ms) !== null)?.shirt;
 }
 
+// A glass rim without filters: a dark seat below, a tinted rim with a faint
+// fill, and one glint from the upper left. Open at the back so it reads as lying
+// behind the boots. The path starts at three o'clock and runs clockwise.
+// Widths are in source pixels: dashes and non-scaling strokes do not mix.
+function FootRing({
+  player,
+  unit,
+  selected,
+}: {
+  player: Detection;
+  unit: number;
+  selected: boolean;
+}) {
+  const ring = footRing(player, unit);
+  const width = (selected ? 3.5 : 2.75) * unit;
+  const back = selected ? undefined : "62 26 12";
+  return (
+    <>
+      <ellipse
+        {...ring}
+        cy={ring.cy + 0.75 * unit}
+        className="vision-ring-edge"
+        strokeWidth={width + 1.75 * unit}
+        pathLength={100}
+        strokeDasharray={back}
+      />
+      <ellipse
+        {...ring}
+        className="vision-ring"
+        fill="currentColor"
+        stroke="currentColor"
+        strokeWidth={width}
+        strokeOpacity={selected ? 1 : 0.85}
+        pathLength={100}
+        strokeDasharray={back}
+      />
+      <ellipse
+        {...ring}
+        cy={ring.cy - 0.5 * unit}
+        className="vision-glint"
+        strokeWidth={unit}
+        pathLength={100}
+        strokeDasharray="0 40 20 40"
+      />
+      {selected && (
+        <ellipse
+          cx={ring.cx}
+          cy={ring.cy}
+          rx={ring.rx + 5 * unit}
+          ry={ring.ry + 3 * unit}
+          className="vision-select"
+          stroke="white"
+          strokeWidth={1.25 * unit}
+        />
+      )}
+    </>
+  );
+}
+
 // The SVG and video share a viewport. SVG's default xMidYMid meet matches
 // object-fit: contain, including letterboxing on portrait and wide clips.
 // Only measured boxes are drawn: a gap in the evidence stays empty.
@@ -39,10 +106,14 @@ export function Overlay({
   reviews,
   width,
   height,
+  raw,
+  letters,
 }: Selection & {
   frames: Frame[];
   width: number;
   height: number;
+  raw: boolean;
+  letters: boolean;
 }) {
   const [screen, setScreen] = useState({ width: 0, height: 0 });
   const measure = useCallback((svg: SVGSVGElement | null) => {
@@ -56,12 +127,13 @@ export function Overlay({
   }, []);
   const scale = Math.min(screen.width / width, screen.height / height);
   const compact = screen.width < 710;
+  const quiet = !raw && !letters;
   const held = useMemo(
     () =>
       scale
-        ? holdSpots(frames, kits, { width, unit: 1 / scale, compact })
+        ? holdSpots(frames, kits, { width, unit: 1 / scale, compact, quiet })
         : null,
-    [frames, kits, width, scale, compact],
+    [frames, kits, width, scale, compact, quiet],
   );
   if (!frame) return null;
   const size = Math.min(width, height) / 540;
@@ -72,6 +144,7 @@ export function Overlay({
         width,
         unit: 1 / scale,
         compact,
+        quiet,
         prefer: held?.get(frame.ms),
         selected: selected?.id,
         shirt: (id) => confirmed(reviews, id, frame.ms),
@@ -96,16 +169,24 @@ export function Overlay({
           style={style(p)}
           opacity={alpha(p)}
         >
-          <rect
-            className="vision-outline"
-            x={p.x}
-            y={p.y}
-            width={p.w}
-            height={p.h}
-            stroke="currentColor"
-            strokeWidth={p.id === selected?.id ? 2 : 1}
-            vectorEffect="non-scaling-stroke"
-          />
+          {raw ? (
+            <rect
+              className="vision-outline"
+              x={p.x}
+              y={p.y}
+              width={p.w}
+              height={p.h}
+              stroke="currentColor"
+              strokeWidth={p.id === selected?.id ? 2 : 1}
+              vectorEffect="non-scaling-stroke"
+            />
+          ) : (
+            <FootRing
+              player={p}
+              unit={scale ? 1 / scale : 1}
+              selected={p.id === selected?.id}
+            />
+          )}
         </g>
       ))}
       {labels.map((label) => {
@@ -159,6 +240,17 @@ export function Overlay({
         />
       )}
       <g className="vision-hit">
+        {/* Ring edges select too. Drawn first so a player's body wins. */}
+        {!raw &&
+          frame.players.map((p) => (
+            <ellipse
+              key={`ring-${p.id}`}
+              data-hit={p.id}
+              {...footRing(p, scale ? 1 / scale : 1)}
+              strokeWidth={scale ? 10 / scale : 10}
+              onClick={() => pick(p.id)}
+            />
+          ))}
         {frame.players.map((p) => (
           <rect
             key={p.id}

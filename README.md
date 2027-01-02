@@ -14,7 +14,7 @@ Follow a player, see how a team creates space and explore the passes that lead t
 
 ![Footage Studio showing coloured player outlines and the same positions on a pitch map](docs/showcase/footage.png)
 
-**How does the camera view translate to a team shape?** Choose **Run synthetic demo**, then **Analyze footage**. Pause and compare the boxes with the pitch map. The gold ring follows measured ball detections. **Show raw detections** reveals exactly what the detector found.
+**How does the camera view translate to a team shape?** Choose **Run synthetic demo**, then **Analyze footage**. Pause and compare the players with the pitch map. The gold ring follows measured ball detections. **Show raw detections** reveals exactly what the detector found.
 
 Both screenshots use fictional teams. The web app runs locally on the [development branch](https://github.com/kbhreddy/matchlens/tree/codex/v2.5-tactical-studio). Real footage tracking is experimental. Players can disappear during overlaps, and some camera angles leave the ball or pitch map unavailable.
 
@@ -547,9 +547,11 @@ timeout frees the worker for another job. Analysis expires with the preview.
   choose **Exit fullscreen** to return. With the video focused, Space
   pauses or plays and the left and right arrows skip five seconds.
   The default view filters appearances shorter than 90 ms or three
-  observations. It fades boxes at entry and exit. Choose **Show raw
-  detections** to inspect every observation at its measured position.
-  Only measured boxes appear, including separately flagged weak detections
+  observations. Each measured player gets a thin ring at the feet
+  of the detection box. The ring is not a calibrated ground position, and a
+  partly hidden player's ring can sit on the player in front. Choose **Show raw
+  detections** to inspect every observation as its measured box.
+  Only measured players appear, including separately flagged weak detections
   supported by observations on both sides. Missing players and balls stay
   blank. A thin gold ring surrounds a detected ball. Scores measure detector
   confidence or visual fit. They do not tell you how often the system
@@ -564,15 +566,17 @@ timeout frees the worker for another job. Analysis expires with the preview.
   Track IDs are temporary. A sustained change of shirt can start a new ID.
   MatchLens groups shirts in CIELAB and leaves ambiguous readings unassigned.
   The video and map use cyan for Kit A, pink for Kit B, amber for a supported
-  goalkeeper and slate for officials or uncertain players. The outline
+  goalkeeper and slate for officials or uncertain players. These
   colours stay fixed even when both kits are dark.
 - MatchLens checks paired three-letter scoreboard tiles against the chosen
   fixture and compares their colours with both observed shirts. The team
   labels need clear colour evidence. If the scoreboard is unsupported or
   the evidence conflicts, expect generic labels. The optional provider
-  lookup below can supply additional colour evidence. Every box has a
-  label: the team, **GK**, **REF**, or **?** when the shirt is unsure.
-  Crowded labels stack instead of hiding. The video boxes use neighbouring frames for stability.
+  lookup below can supply additional colour evidence. The rings
+  carry the team colour. Labels mark **GK**, **REF**, **?** when the shirt is
+  unsure, a confirmed shirt number and the selected player. The raw view
+  labels every box. Crowded labels stack instead of hiding. Ring positions use
+  neighbouring frames for stability.
   The map, shirt review and coverage use observations only.
   Similar kits, officials, grass-coloured shirts, small objects, camera
   changes and occlusion can cause errors. Completed previews keep their

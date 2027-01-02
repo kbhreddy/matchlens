@@ -23,13 +23,14 @@ async function checkFullscreen(page) {
     const tracks = overlay.locator("[data-track]");
     await tracks.first().waitFor();
     assert.equal(await tracks.locator("path").count(), 0, "No corner brackets");
+    assert.equal(await tracks.locator("rect").count(), 0, "No player boxes");
     assert.equal(
-      await tracks
-        .locator('rect.vision-outline[vector-effect="non-scaling-stroke"]')
-        .count(),
+      await tracks.locator("ellipse.vision-ring").count(),
       await tracks.count(),
-      "One thin outline per visible player",
+      "One foot ring per visible player",
     );
+    for (const part of [".vision-glint", ".vision-hit ellipse"])
+      assert.equal(await overlay.locator(part).count(), await tracks.count(), part);
     // Compare the projected SVG corners with the picture inside any letterboxing.
     const error = await overlay.evaluate((svg) => {
       const v = svg.parentElement.querySelector("video");
@@ -271,12 +272,45 @@ async function checkFullscreen(page) {
     const raw = page.getByRole("checkbox", { name: "Show raw detections" });
     await raw.check();
     assert.equal(await page.locator(".vision-estimate").count(), 0);
+    assert.equal(await page.locator(".vision-ring").count(), 0);
+    assert.equal(
+      await page
+        .locator('rect.vision-outline[vector-effect="non-scaling-stroke"]')
+        .count(),
+      await page.locator(".vision-overlay [data-track]").count(),
+      "Raw view keeps one measured box per player",
+    );
     const measured = page.locator(".vision-overlay [data-track]").first();
     const id = await measured.getAttribute("data-track");
     await page.locator(".vision-hit rect").first().click();
     assert.equal(await page.getByLabel("Player track").inputValue(), id);
     await page.getByLabel("Player track").selectOption({ index: 0 });
     await raw.uncheck();
+    assert.equal(await page.locator(".vision-select").count(), 0);
+    await page.locator(".vision-hit rect").first().click();
+    assert.equal(await page.locator(".vision-select").count(), 1, "Selected ring");
+    await page.getByLabel("Player track").selectOption({ index: 0 });
+    assert.equal(await page.locator(".vision-select").count(), 0);
+    // A visible ring edge outside the player's body box must select that player.
+    await page.locator(".vision-stage").scrollIntoViewIfNeeded();
+    const edge = await page.evaluate(() => {
+      for (const e of document.querySelectorAll(".vision-hit ellipse")) {
+        const b = e.getBoundingClientRect();
+        for (const [x, y] of [[b.left - 3, b.top + b.height / 2], [b.right + 3, b.top + b.height / 2], [b.left + b.width / 2, b.bottom + 3]])
+          if (document.elementFromPoint(x, y) === e) return { x, y, id: e.dataset.hit };
+      }
+    });
+    assert.ok(edge, "A ring edge is reachable");
+    await page.mouse.click(edge.x, edge.y);
+    assert.equal(await page.getByLabel("Player track").inputValue(), edge.id);
+    await page.getByLabel("Player track").selectOption({ index: 0 });
+    // Optional non-colour team letters, off by default.
+    const chips = page.locator(".vision-overlay [data-pill]");
+    const plain = await chips.count();
+    await page.getByLabel("Team letters").check();
+    await page.waitForFunction((n) => document.querySelectorAll(".vision-overlay [data-pill]").length > n, plain);
+    await page.getByLabel("Team letters").uncheck();
+    await page.waitForFunction((n) => document.querySelectorAll(".vision-overlay [data-pill]").length === n, plain);
     await button("Overlay").click();
     assert.equal(await page.locator(".vision-overlay").count(), 0);
     await button("Overlay").click();

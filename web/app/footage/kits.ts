@@ -379,6 +379,17 @@ export function badgeOpacity(
   return opacity;
 }
 
+// An image-space approximation of a ring on the grass, in source pixels. It is
+// centred on the measured foot anchor and sized by apparent height, which stays
+// steadier than width through a stride. `unit` is source pixels per screen pixel.
+export function footRing(
+  p: Pick<Detection, "x" | "y" | "w" | "h">,
+  unit: number,
+) {
+  const rx = Math.min(30 * unit, Math.max(7 * unit, 0.27 * p.h));
+  return { cx: p.x + p.w / 2, cy: p.y + p.h, rx, ry: 0.36 * rx };
+}
+
 export type Pill = {
   id: number;
   text: string;
@@ -394,7 +405,8 @@ export type Pill = {
 export type Spots = Map<number, number>;
 
 // Sizes are screen pixels times `unit` (source pixels per screen pixel), so
-// labels look the same inline and fullscreen. Every player gets one. A label
+// labels look the same inline and fullscreen. Every player gets one unless `quiet`
+// drops the team codes that the ring colour already says. A label
 // that would cover a higher priority one moves up, or below the box, so it
 // stays readable. `prefer` keeps a label where `holdSpots` had it.
 export function pills(
@@ -407,6 +419,7 @@ export function pills(
     selected,
     shirt,
     prefer,
+    quiet,
   }: {
     width: number;
     unit: number;
@@ -414,6 +427,7 @@ export function pills(
     selected?: number;
     shirt?: (id: number) => number | undefined;
     prefer?: Spots;
+    quiet?: boolean;
   },
 ): Pill[] {
   const wanted = players.map((p) => {
@@ -446,6 +460,7 @@ export function pills(
             : 4;
     return { p, text, rank };
   });
+  if (quiet) wanted.splice(0, Infinity, ...wanted.filter((l) => l.rank !== 3));
   wanted.sort((a, b) => a.rank - b.rank || a.p.id - b.p.id);
   const placed: Pill[] = [];
   const h = (compact ? 11 : 14) * unit;
@@ -491,7 +506,7 @@ const SETTLE_MS = 600;
 export function holdSpots(
   frames: (Pick<Frame, "ms" | "players"> & { cut?: boolean; gap?: boolean })[],
   kits: Kits,
-  options: { width: number; unit: number; compact: boolean },
+  options: { width: number; unit: number; compact: boolean; quiet?: boolean },
 ): Map<number, Spots> {
   const result = new Map<number, Spots>();
   let held: Spots = new Map();
