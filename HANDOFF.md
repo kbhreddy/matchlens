@@ -1,5 +1,294 @@
 # MatchLens V2.5 development handoff
 
+## 6B.17 · Approved development checkpoint (1 January 2027)
+
+Codex independently reviewed and **approved** the isolated manual calibration
+prototype as a development checkpoint. Both final blockers are resolved. This
+supersedes the "awaiting review", "incomplete", Pyright and "nothing committed"
+statements in the 6B.17 sections below, which are kept as history. The result is
+still partial feasibility (B): experimental, not imported by production and not
+ready for production. 6B.13 tracking is unchanged.
+
+Verified: 494 Python tests, 16 focused calibration tests, project pyright, ruff
+and diff checks. Frozen, web and strict browser results come from earlier passes.
+
+Remaining limitations:
+
+- Pyright run directly on `tests/test_manual_calibration.py`, outside the project
+  config, reports 8 diagnostics.
+- `fit` accepts numeric text and booleans as coordinates.
+- Independence is judged by name and pixel distance, so invented checks or a fit
+  click re-entered 4 px or more away are not detected.
+- Static `project_supported` does not require verification, and
+  `Propagator.matrix` can hold a rejected chain. Use only what `step` returns.
+- The first frame is not checked to be the keyframe or to match its size.
+- Coverage, camera motion, unseen footage and human landmark checks are as in the
+  result section below. One AI annotator.
+
+Next proposed, not approved: a motion model that covers perspective, or more
+keyframes, tested on new passages. 6B.18 has not started.
+
+## 6B.17 · Checkpoint blockers (superseded by the approval above)
+
+Supersedes the open Pyright error below. `_numbers` now checks each item before
+conversion, so booleans mixed with numbers are refused (old code accepted such a
+camera transform and a trusted `(900, True)` check). Both reproduced first.
+Fresh: 16 focused and 494 Python tests, project pyright 0 errors, ruff,
+`git diff --check`. Pyright run directly on the test file, outside the project
+config, still reports diagnostics (at least 8). Frozen, web and strict browser
+results are reused, not re-run. `fit` still accepts numeric text and booleans.
+Nothing committed.
+
+## 6B.17 · Final safety pass (superseded: the pyright error below is fixed)
+
+Fixed three defects Codex found, each reproduced first: `step` now returns a
+copy (a caller's edit moved a stationary point from 94.00 to 94.25 m); malformed
+camera motion ends propagation as `invalid transform`; malformed or missing
+held-out evidence raises `Rejected`, and scoring uses the validated pixels.
+
+Passed on the final code: 492 Python tests (14 focused ran before the last
+check), ruff, `git diff --check`, and identical frozen dev and validation frames
+and safety results. **Pyright reports 1 error** (`None` not assignable to
+`ndarray`, from `_usable` reassigning its typed parameter in
+`api/manual_calibration.py`). Fix: assign `_numbers(...)` to a new local name.
+The first attempt did not apply and the time limit was reached. 133 web tests,
+typecheck and strict demo (46 requests, 0 unexpected) ran before that attempt;
+no web file changed. Evidence: `reports/6b17-final/`. Still open: `fit` itself
+accepts numeric strings, plus the limits listed below.
+
+## 6B.17 · Calibration safety corrections (history)
+
+Changed only `api/manual_calibration.py` and `tests/test_manual_calibration.py`.
+Still isolated, uncommitted and result B. Coverage is unchanged.
+
+- `Propagator(calibration, held, end)` runs `verify` itself and refuses anything
+  untrusted. `Calibration` keeps its end, fit clicks and frame size, and
+  `verify` refits them so a hand-built or edited matrix is rejected.
+- `verify` raises `Rejected` for reused fit names, checks within 4 px of another
+  click, the other end, and unknown, non-finite, outside or malformed evidence.
+- `project_supported` now requires the matrix. `None` is unknown. Pass
+  `calibration.matrix` for a static view. Singular, mirrored or non-finite
+  transforms are unknown and end a propagation.
+
+Fresh: 11 focused and 489 Python tests, ruff, pyright, 133 web tests, web
+typecheck and strict synthetic demo (45 requests, 1 expected, 0 unexpected).
+Against the old module the new tests fail (some only on the new signature;
+`reports/6b17-fix/repro-before.txt` shows the old behaviour). The frozen
+evidence reproduced identically with a compatibility copy of the harness in
+`reports/6b17-fix/`: dev 0.16/0.30 m and 10/153, validation 0.11/0.55 m and
+133/169, 0/44 carryover, 0/266 negatives accepted. Frozen checksums 26/26.
+
+Remaining limits: independence is judged by name and pixel distance, so it cannot
+detect invented checks or a fit click re-entered 4 px or more away. Static
+`project_supported` does not require verification. `Propagator.matrix` still
+holds the rejected chain for diagnostics, so use only what `step` returns. The
+first frame is not checked to be the keyframe or to match its size. Reference
+recording stills were viewed, its motion was not played. No UI changed.
+
+## 6B.17 · Manual pitch calibration (1 January 2027, result B)
+
+**Partial feasibility.** Single-keyframe calibration works on two passages.
+Carrying it with the existing camera motion did not meet the targets. Nothing is
+connected to the application. New, uncommitted: `api/manual_calibration.py`
+(not imported by production) and `tests/test_manual_calibration.py`.
+
+**Baseline reproduced.** 0 calibrated frames in 10,985 across six saved analyses.
+
+**Frozen first** (`reports/6b17/protocol.json`, `landmarks.json`, `frozen.sha`):
+dev `first` 15.03-19.02 s, validation `test-3` 42.01-45.01 s. Six fit points per
+keyframe, every other visible landmark held out. `test-1` (cup) and `test-2`
+(Champions League) excluded. Validation was scored once.
+
+| Held-out error, median / max | Dev | Validation |
+|---|---|---|
+| Keyframe | 0.16 / 0.30 m (6 points) | 0.11 / 0.55 m (7) |
+| Middle check | rejected by gate | 0.17 / 0.64 m (14) |
+| End check | rejected by gate | rejected by gate |
+| Ungated chain, middle then end | 2.08 / 4.47, 2.45 / 6.15 m | 0.17 / 0.64, 0.38 / 1.58 m |
+| Frames accepted by gate | 10 of 153 (6.5%) | 133 of 169 (78.7%) |
+| Longest accepted run | 0.17 s | 2.35 s |
+
+Only checked frames are independently verified: 1 on dev and 2 on validation.
+Image reprojection at the validation keyframe was 2.5 px median, 22 px max.
+
+**Camera motion is not sufficient.** The partial affine chain drifts past the
+2 m median within about 2 s on the dev pan. It stayed inside target on the
+validation pan. Dev accepted runs flicker on and off between 15.19 and 15.36 s.
+
+**Safety.** Real cuts and gaps carrying a mapping over: 0 of 44. Close-ups and
+other shots accepted by the paint gate: 0 of 266. No mapping shifted by 1 m or
+more passed (0 of 92 per shift size); 0.25 and 0.5 m shifts can pass. Rotation
+and scale errors were not probed. Synthetic held-out max 0.14 m.
+
+**Reference.** pitch-replay `ad04c01` (MIT) verified; read `calibration.py`,
+`homography.py`, `shots.py`, `docs/extract.md`, not run. Useful: leave-one-out
+error, two-sided anchors with disagreement as uncertainty, full homography flow,
+no propagation across shots. Its one-sided frames carry unknown error.
+MatchLens rejects contradictions instead of dropping outliers, requires held-out
+agreement, checks painted markings per frame, limits projection to 10 m around
+the fit points and keeps the existing affine motion. No code or text copied.
+
+**Before Tactical Studio integration.** A motion model that covers perspective
+or more keyframes, tested on new passages; (done later: a held-out pass is now
+mandatory in `Propagator`);
+stop gate flicker; handle officials (an apparent assistant referee projects onto
+the map); decide the effect on keeper roles in `api/track_kits.py`; design the
+click editor. Midfield views inspected here offered mostly halfway-line points,
+which are collinear. Production integration is not justified yet.
+
+**Foot rings** can proceed independently, anchored at measured image foot points
+with a simple flattened ellipse. True ground-plane perspective needs calibration.
+
+**Effort and cost.** 6 fit clicks plus at least 3 check points per keyframe;
+10 to 14 points marked per frame here. Human click time not measured. About
+2.6 ms per frame (motion 2.1, gate 0.5).
+
+**Checks.** 485 Python and 133 web tests, ruff, pyright, web typecheck pass.
+Strict browser on the synthetic demo: exit 0, unexpected 0. Nine pinned baseline
+files match. The local evidence viewer reported one aborted `dev.mp4` request on
+desktop after both videos played to the end, so its own check exits 1. One AI
+annotator, no human check, no unseen footage, nominal pitch size. The reference
+recording was sampled and viewed, not played. Evidence: `reports/6b17/index.html`.
+
+## 6B.16 · Identity association during overlap (1 January 2027, CLOSED, rejected)
+
+**Codex's independent findings (reported to this batch, not rerun here).**
+Sampled identity changes fell from 6/178 to 2/178, but 103 previously displayed
+measurements became hidden, 710 still-visible observations lost team support and
+all four pinned gates deteriorated. A synthetic counterexample showed a reclaim
+could transfer an opposing player's identity once their initially unknown team
+became established. The contested-track defect remains unresolved. The 6B.14 and
+6B.16 patches stay archived and unapplied. 6B.13 tracking is unchanged.
+
+**Outcome B. No code change kept.** `api/` and `tests/` match the 6B.13 hashes.
+
+**Diagnosis (traced).** In five of the six 6B.15 changes a new track is born
+from a second box on a player who already holds one. When one box remains,
+the newborn outbids the established track, 17 to 205 ms after birth. 30 to 38
+is different (the box shrank during occlusion) and was not targeted.
+
+**Experiment.** A track born on an established player's box stayed on
+probation for 250 ms, and a lone box went back to the established track.
+The 250 ms was chosen from the delays on these same passages.
+
+**Measured (16 and 24 px).** ID changes 6/178 to 2/178, strictly adjacent
+5/176 to 1/176, affected trajectories 6 to 2, crowded passage 4 to 1. Recall
+224/227 unchanged, no confirmed transfer. Correct outfield teams 208 to 207,
+unknown 4 to 5. Hidden measurements in the 284 full frames 14 to 17.
+
+**Why rejected.** Across six clips many measurements became hidden with no
+shown box covering them, supported team classifications were lost on
+unlabelled tracks (mostly goal and test-3), and all four pinned gates
+worsened (newly hidden 0 to 27 on first, 5 to 24 on second; reduction 90.35
+to 89.47% and 56.52 to 52.17%). All four already failed at baseline.
+
+**Review finding (unfixed).** After a reclaim the newer track marks the
+established one as contested, so it skips team votes and colour updates for
+about 150 ms. This explains part of the team loss. The rejection does not show
+the approach cannot work; the batch allowed one implementation.
+
+**Checks on the candidate.** 485 Python and 133 web tests, ruff and pyright
+passed. Strict browser unexpected requests: demo 0, Test-1 6 (baseline 5,
+cause not established), Test-2 2, Test-3 4. Reserved passage test-1
+8.0-10.5 s, opened after freezing: no association or visibility change, but
+it is mostly a close-up and was not labelled, so it proves little.
+
+Evidence is private in `reports/6b16/` (`index.html`, `candidate.patch`,
+`results.txt`). Before more association work, decide between one more pass
+with the contested defect fixed and hidden measurements as a stop condition,
+or moving to pitch calibration.
+
+## 6B.15 · Independent tracking validation (1 January 2027, CLOSED after Codex review)
+
+Validation only. No production code, test or threshold changed. Evidence is local:
+`reports/6b15/index.html` (`manifest.json`, `labels.json`, `metrics.json`,
+`failures.json`, `results.md`, `score.py`).
+
+**Coverage.** Three passages frozen before tracker output was read, labelled by
+Claude from the original frames (one rater, not human verified): `test-3` 5-7 s,
+`test-1` 12-14.5 s, `test-3` 42-44 s. 16 frames every 0.5 s, 227 player and keeper
+observations, 46 trajectories, 28 official observations. No unseen footage exists;
+all three clips were processed before.
+
+**6B.13 results.** Raw and displayed recall 224/227. No duplicate or false boxes
+on labelled frames (touchline coaches are boxed, 8 observations, counted apart).
+6 identity switches in 178 adjacent pairs, 6 of 46 trajectories fragmented
+(4 of 13 in the crowded passage), no ID moved to another player. Team 208 right,
+0 wrong, 4 unknown. Keeper shown as keeper 0/12. Officials 22/28 boxed. No
+distinct player hidden.
+
+**Codex's corrections (1 January).** The 6/178 are changes between successive
+matched samples: 5 of 176 strictly adjacent pairs and 1 of 2 pairs across a
+missed sample. "No duplicate" covers only the 16 labelled frames; the full
+passages hold 284 frames, 4,712 measurements and 14 hidden measurements. Three
+passages from two processed recordings, one AI annotator, no human check and no
+unseen footage. Codex reproduced the results at 16 px and 24 px. 6B.15 is closed.
+
+**Confirmed failures.** In 4 switches a second box on the same player starts a new
+ID that takes over (`test-1` 69 to 85, 72 to 87, 67 to 92; `test-3` 108 to 150,
+which also loses the team). 2 follow occlusion (`test-3` 30 to 38, `test-1` 82 to
+90). 2 misses are one box covering two players. A third miss, at the frame edge,
+is disputed. The keeper role is only assigned when a pitch position exists
+(`api/track_kits.py`), so uncalibrated clips never show a keeper.
+
+**Reused, not rerun.** Strict browser on 6B.13: unexpected demo 0, Test-1 5,
+Test-2 2, Test-3 4. Demo and Test-3 ran on the final code; Test-1 and Test-2 ran
+before the last guard and were carried over as identical output.
+**Rerun now.** 478 Python tests and Ruff pass. All four 95% gate comparisons still
+fail with exit 2 (`first` 90.35%, `second` 56.52%). `second` ID 16 is 138/138.
+
+**Recommended next (not approved): identity association.** Stop a box newly born
+on an already tracked player from taking over that player's ID, keeping every raw
+measurement. Judge it on these labels, the sky-blue 70 to 100 case and the pinned
+counters. Change course if a human check overturns these switches, unseen footage
+shows misses dominating, or any fix needs a display policy change.
+
+## 6B.14 · Identity through player overlap (1 January 2027, CLOSED, rejected)
+
+Codex reviewed the candidate independently and **rejected** it. No tracking code
+changed; HEAD stays at `ab774fa` and 6B.13 remains the approved implementation.
+
+**Cause of first 70 → 100.** At 20.367 s a 0.29-score box around the sky-blue
+player and red 7 (72 px high against 52) starts track 100. From 20.425 s the
+sky-blue player has no box of their own, and track 100 holds the merged box
+until the two separate. Nothing is swapped online; 70 simply ends. The offline
+join requires disjoint runs, and these two overlap for two samples.
+
+**Candidate.** An offline handover in `api/association.py`: a newcomer in the
+same kit, born as a covering box over an established track that ends within
+80 ms, takes back that track's ID after it ends. It keeps 70 up to the
+cross-dissolve at about 22.6 s. Red 69, second ID 16, Test-2, measured boxes,
+ball readings and cuts are unchanged.
+
+**Why rejected.** It fires 13 times on five clips. The one or two samples left on
+each newcomer become too short to show: 14 previously shown boxes are hidden
+(each has another shown box inside it) and 1 is newly shown. Pinned counters
+worsen: first joins and splits 0 → 4, newly hidden 0 → 5, reduction 90.35% →
+90.13%; second joins 4 → 7, splits (f3918f3) 3 → 6 and (44169b4) 2 → 5, newly
+hidden 5 → 8. first 236 → 227 is unclear (referee overlap). Any ID-only repair
+of this case leaves those duplicate samples hidden, including two at the target.
+
+**Checked on the candidate.** 482 Python and 133 web tests, Ruff, Pyright. Strict
+unexpected failures: demo 0, Test-1 5, Test-2 2, Test-3 4, as on 6B.13.
+Patch and evidence stay local: `reports/6b14/index.html`, `candidate.patch`.
+No unseen footage; Test-1 served as the reserved known passage.
+
+**Codex's added findings.**
+
+- On `goal`, ID 88 to 58 turned 154 shown measurements from supported team B and
+  player consensus into unknown, 21.767 to 24.517 s. Consensus also changed on 48
+  shown `test-1` and 59 shown `test-3` measurements (unknown to team B). Counts
+  reproduced from the saved ledgers on 1 January.
+- A synthetic chained handover showed the candidate could pass on an outdated
+  parent identity. Its four new tests missed this.
+- Geometric containment alone cannot show that two detections are one player.
+
+**Evaluation principle.** Preserve all raw measurements. Distinguish verified
+duplicate suppression from hiding a distinct player. Keep reporting both raw and
+displayed measurements. No threshold or display policy change is authorized.
+
+`candidate.patch` and the evidence stay local and unchanged. Do not apply the patch.
+
 ## 6B.13 · Identity continuity (31 December 2026, development checkpoint)
 
 Codex reviewed the corrected candidate independently and approved it for commit
